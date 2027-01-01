@@ -1,4 +1,5 @@
 #include "FeedParser.hpp"
+#include "Schema.hpp"
 #include "Rules.hpp"
 #include "Store.hpp"
 #include "HtmlSanitizer.hpp"
@@ -33,7 +34,7 @@ private slots:
              qPrintable(err));
     QCOMPARE(f.title, QStringLiteral("Example Feed"));
     QCOMPARE(f.items.size(), 1);
-    QCOMPARE(f.items[0].title, QStringLiteral("Router &amp; switch"));
+    QCOMPARE(f.items[0].title, QStringLiteral("Router & switch"));
     QCOMPARE(plainText(f.items[0].title), QStringLiteral("Router & switch"));
     QCOMPARE(f.items[0].guid, QStringLiteral("a1"));
     QCOMPARE(f.items[0].author, QStringLiteral("Ann"));

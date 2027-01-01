@@ -12,31 +12,35 @@ namespace {
 
 QString local(QStringView name) { return name.toString(); }
 
-// Reads the text of the current element, including nested markup (XHTML content).
+// Reads the text of the current element. RSS and most Atom entries carry
+// escaped HTML or plain text, which is returned as decoded. Inline XHTML
+// (Atom type="xhtml") is serialized back to HTML.
 QString readInner(QXmlStreamReader &xml) {
-  QString out;
+  QString raw;
+  QString markup;
+  bool nested = false;
   int depth = 0;
   while (!xml.atEnd()) {
     const auto t = xml.readNext();
     if (t == QXmlStreamReader::StartElement) {
+      nested = true;
       ++depth;
-      out += QLatin1Char('<') + xml.name().toString();
+      markup += QLatin1Char('<') + xml.name().toString();
       for (const auto &a : xml.attributes())
-        out += QLatin1Char(' ') + a.name().toString() + QStringLiteral("=\"") + a.value().toString().toHtmlEscaped() +
-               QLatin1Char('"');
-      out += QLatin1Char('>');
+        markup += QLatin1Char(' ') + a.name().toString() + QStringLiteral("=\"") + a.value().toString().toHtmlEscaped() +
+                  QLatin1Char('"');
+      markup += QLatin1Char('>');
     } else if (t == QXmlStreamReader::EndElement) {
       if (depth == 0)
-        return out;
+        return nested ? markup : raw;
       --depth;
-      out += QStringLiteral("</") + xml.name().toString() + QLatin1Char('>');
+      markup += QStringLiteral("</") + xml.name().toString() + QLatin1Char('>');
     } else if (t == QXmlStreamReader::Characters) {
-      out += xml.text().toString().toHtmlEscaped();
-    } else if (t == QXmlStreamReader::DTD) {
-      // handled by caller through the doctype check; ignore here
+      raw += xml.text().toString();
+      markup += xml.text().toString().toHtmlEscaped();
     }
   }
-  return out;
+  return nested ? markup : raw;
 }
 
 bool hasDoctype(const QByteArray &data) {
@@ -56,7 +60,18 @@ qint64 parseFeedDate(const QString &text) {
   const QString s = text.trimmed();
   if (s.isEmpty())
     return 0;
-  QDateTime dt = QDateTime::fromString(s, Qt::ISODate);
+  QDateTime dt;
+    // Cisco PSIRT: "2026-12-21 21:31:42.0" (UTC).
+    static const QRegularExpression cisco(QStringLiteral("^(\\d{4}-\\d{2}-\\d{2})[ T](\\d{2}:\\d{2}:\\d{2})(\\.\\d+)?$"));
+    const auto cm = cisco.match(s);
+    if (cm.hasMatch()) {
+      dt = QDateTime::fromString(cm.captured(1) + QLatin1Char('T') + cm.captured(2), Qt::ISODate);
+      if (dt.isValid()) {
+        dt.setTimeZone(QTimeZone::utc());
+        return dt.toSecsSinceEpoch();
+      }
+    }
+  dt = QDateTime::fromString(s, Qt::ISODate);
   if (dt.isValid())
     return dt.toSecsSinceEpoch();
   dt = QDateTime::fromString(s, Qt::RFC2822Date);
@@ -95,16 +110,6 @@ qint64 parseFeedDate(const QString &text) {
     dt = c.toDateTime(t.trimmed(), QString::fromLatin1(fmt));
     if (dt.isValid())
       return dt.toSecsSinceEpoch() - offset;
-  }
-  // Cisco PSIRT: "2026-12-21 21:31:42.0" (UTC).
-  static const QRegularExpression cisco(QStringLiteral("^(\\d{4}-\\d{2}-\\d{2})[ T](\\d{2}:\\d{2}:\\d{2})(\\.\\d+)?$"));
-  const auto cm = cisco.match(s);
-  if (cm.hasMatch()) {
-    dt = QDateTime::fromString(cm.captured(1) + QLatin1Char('T') + cm.captured(2), Qt::ISODate);
-    if (dt.isValid()) {
-      dt.setTimeZone(QTimeZone::utc());
-      return dt.toSecsSinceEpoch();
-    }
   }
   return 0;
 }

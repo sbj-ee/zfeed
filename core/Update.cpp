@@ -189,8 +189,7 @@ QString packageAssetName(const QString &version, UpdatePlatform platform, const 
   const QString a = normalizedArch(arch);
   if (platform == UpdatePlatform::Linux && (a == QLatin1String("x86_64") || a == QLatin1String("amd64")))
     return QStringLiteral("zfeed_%1_amd64.deb").arg(version);
-  if (platform == UpdatePlatform::MacOS && (a == QLatin1String("arm64") || a == QLatin1String("aarch64")))
-    return QStringLiteral("zfeed-%1-Darwin.dmg").arg(version);
+  // macOS packages are planned for v0.5.
   return {};
 }
 
@@ -224,8 +223,7 @@ QString missingBuildMessage(const QString &version, UpdatePlatform platform, con
 }
 
 QStringList expectedReleasePackages(const QString &version) {
-  return {packageAssetName(version, UpdatePlatform::Linux, QStringLiteral("amd64")),
-          packageAssetName(version, UpdatePlatform::MacOS, QStringLiteral("arm64"))};
+  return {packageAssetName(version, UpdatePlatform::Linux, QStringLiteral("amd64"))};
 }
 
 QString checksumFor(const QByteArray &sha256sums, const QString &fileName) {

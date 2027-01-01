@@ -81,8 +81,12 @@ MainWindow::MainWindow(Store *store, QWidget *parent) : QMainWindow(parent), m_s
 
   reloadAll();
   updateTitle();
-  QTimer::singleShot(1500, this, [this] { m_fetcher->refreshAll(false); });
-  m_updater->scheduleStartupCheck();
+  if (!qEnvironmentVariableIsSet("ZFEED_NO_STARTUP_NETWORK")) {
+    QTimer::singleShot(1500, this, [this] { m_fetcher->refreshAll(false); });
+    m_updater->scheduleStartupCheck();
+  } else {
+    m_timer->stop();
+  }
 }
 
 void MainWindow::buildUi() {
@@ -644,8 +648,9 @@ void MainWindow::showFirstRunPromptIfNeeded() {
   box.setIcon(QMessageBox::Question);
   box.setText(QStringLiteral("Add the mainstream news domain blocklist?"));
   box.setInformativeText(QStringLiteral(
-      "The preset hides items from mainstream news sites, including links to them from aggregators such as "
-      "Hacker News. It is off unless you add it, and you can change it later in View > Mute and Block Rules."));
+      "If you add it, zfeed starts hiding items from mainstream news sites now, including links to them from "
+      "aggregators such as Hacker News. The preset is off unless you add it, and you can change it later in "
+      "View > Mute and Block Rules."));
   auto *yes = box.addButton(QStringLiteral("Add Preset"), QMessageBox::AcceptRole);
   auto *no = box.addButton(QStringLiteral("Not Now"), QMessageBox::RejectRole);
   box.setDefaultButton(no);

@@ -56,7 +56,7 @@ public:
     return QString::fromLatin1(b.toBase64());
   }
 
-  QByteArray sign(const QByteArray &message) const {
+  QByteArray sign(const QByteArray &message, const QByteArray &trusted) const {
     unsigned char hash[crypto_generichash_BYTES_MAX];
     crypto_generichash(hash, sizeof hash, reinterpret_cast<const unsigned char *>(message.constData()),
                        static_cast<unsigned long long>(message.size()), nullptr, 0);
@@ -65,7 +65,6 @@ public:
     QByteArray line("ED");
     line += QByteArray(reinterpret_cast<const char *>(keyId), 8);
     line += QByteArray(reinterpret_cast<const char *>(sig), crypto_sign_BYTES);
-    const QByteArray trusted = "timestamp:0 file:SHA256SUMS hashed";
     const QByteArray globalMsg = QByteArray(reinterpret_cast<const char *>(sig), crypto_sign_BYTES) + trusted;
     unsigned char global[crypto_sign_BYTES];
     crypto_sign_detached(global, nullptr, reinterpret_cast<const unsigned char *>(globalMsg.constData()),
@@ -79,6 +78,8 @@ private:
   unsigned char sk[crypto_sign_SECRETKEYBYTES];
   unsigned char keyId[8];
 };
+
+QByteArray trustedComment(const QString &version) { return "zfeed v" + version.toUtf8() + " SHA256SUMS"; }
 
 QByteArray sha256Hex(const QByteArray &data) {
   return QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
@@ -351,7 +352,7 @@ public:
       sums += sha256Hex(name == packageName ? bytes : QByteArray("other")) + "  " + name.toUtf8() + "\n";
     server.files.clear();
     server.files.insert(QStringLiteral("/SHA256SUMS"), sums);
-    server.files.insert(QStringLiteral("/SHA256SUMS.minisig"), signer->sign(sums));
+    server.files.insert(QStringLiteral("/SHA256SUMS.minisig"), signer->sign(sums, trustedComment(version)));
     for (const QString &name : expectedReleasePackages(version))
       server.files.insert(QStringLiteral("/") + name,
                           name != packageName ? QByteArray("other") : corrupt ? QByteArray("corrupt package") : bytes);
@@ -422,11 +423,8 @@ private slots:
              QStringLiteral("zfeed_0.3.0_amd64.deb"));
     QCOMPARE(packageAssetName(version, UpdatePlatform::Linux, QStringLiteral("amd64")),
              QStringLiteral("zfeed_0.3.0_amd64.deb"));
-    QCOMPARE(packageAssetName(version, UpdatePlatform::MacOS, QStringLiteral("arm64")),
-             QStringLiteral("zfeed-0.3.0-Darwin.dmg"));
-    QCOMPARE(packageAssetName(version, UpdatePlatform::MacOS, QStringLiteral("aarch64")),
-             QStringLiteral("zfeed-0.3.0-Darwin.dmg"));
     QVERIFY(packageAssetName(version, UpdatePlatform::MacOS, QStringLiteral("x86_64")).isEmpty());
+    QVERIFY(packageAssetName(version, UpdatePlatform::MacOS, QStringLiteral("arm64")).isEmpty());
     QVERIFY(packageAssetName(version, UpdatePlatform::Linux, QStringLiteral("arm64")).isEmpty());
 
     LocalServer server;
@@ -435,15 +433,11 @@ private slots:
     const auto release = ReleaseInfo::fromJson(releaseJson(version, server), &error);
     QVERIFY2(release.has_value(), qPrintable(error));
     const auto linux = selectPackageAsset(*release, UpdatePlatform::Linux, QStringLiteral("x86_64"));
-    const auto arm = selectPackageAsset(*release, UpdatePlatform::MacOS, QStringLiteral("arm64"));
-    const auto intel = selectPackageAsset(*release, UpdatePlatform::MacOS, QStringLiteral("x86_64"));
-    QVERIFY(linux && arm);
-    QVERIFY(!intel);
+    const auto mac = selectPackageAsset(*release, UpdatePlatform::MacOS, QStringLiteral("arm64"));
+    QVERIFY(linux);
+    QVERIFY(!mac);
     QCOMPARE(linux->name, packageAssetName(version, UpdatePlatform::Linux, QStringLiteral("x86_64")));
-    QCOMPARE(arm->name, packageAssetName(version, UpdatePlatform::MacOS, QStringLiteral("arm64")));
-    QVERIFY(linux->name != arm->name);
-    QCOMPARE(expectedReleasePackages(version),
-             QStringList({QStringLiteral("zfeed_0.3.0_amd64.deb"), QStringLiteral("zfeed-0.3.0-Darwin.dmg")}));
+    QCOMPARE(expectedReleasePackages(version), QStringList({QStringLiteral("zfeed_0.3.0_amd64.deb")}));
   }
 
   void releaseWorkflowMatchesSelection() {
@@ -469,8 +463,9 @@ private slots:
       if (!current.isEmpty())
         jobs[current] += line + QLatin1Char('\n');
     }
-    for (const char *job : {"linux", "macos", "asset-gate", "publish"})
+    for (const char *job : {"linux", "asset-gate", "publish"})
       QVERIFY2(jobs.contains(QString::fromLatin1(job)), job);
+    QVERIFY(!jobs.contains(QStringLiteral("macos")));
 
     struct Target {
       QString job;
@@ -479,8 +474,7 @@ private slots:
       QString arch;
     };
     const QList<Target> targets = {
-        {QStringLiteral("linux"), QStringLiteral("ubuntu-24.04"), UpdatePlatform::Linux, QStringLiteral("amd64")},
-        {QStringLiteral("macos"), QStringLiteral("macos-15"), UpdatePlatform::MacOS, QStringLiteral("arm64")}};
+        {QStringLiteral("linux"), QStringLiteral("ubuntu-24.04"), UpdatePlatform::Linux, QStringLiteral("amd64")}};
 
     // Build a mock release from the packages each build job uploads.
     ReleaseInfo release;
@@ -515,7 +509,7 @@ private slots:
     QFile gateScript(QStringLiteral(ZFEED_SOURCE_DIR "/scripts/release-asset-gate.sh"));
     QVERIFY(gateScript.open(QIODevice::ReadOnly));
     const QString gateText = QString::fromUtf8(gateScript.readAll());
-    QVERIFY(gateText.contains(QStringLiteral("check-macos-dmg.sh")));
+    QVERIFY(!gateText.contains(QStringLiteral("check-macos-dmg.sh")));
     QStringList gateFiles;
     const QRegularExpression gateFile(QStringLiteral("^(?:linux|mac)=\"zfeed-release-([a-z0-9-]+)/([^\"]+)\"$"),
                                       QRegularExpression::MultilineOption);
@@ -562,7 +556,7 @@ private slots:
     QCOMPARE(gateFiles, selectedNames);
     QCOMPARE(published, expectedPublished);
 
-    QVERIFY(gate.contains(QStringLiteral("needs: [linux, macos]")));
+    QVERIFY(gate.contains(QStringLiteral("needs: [linux]")));
     const QRegularExpression publishNeeds(QStringLiteral("^    needs:.*\\basset-gate\\b.*$"),
                                           QRegularExpression::MultilineOption);
     QVERIFY(publishNeeds.match(publish).hasMatch());
@@ -607,7 +601,7 @@ private slots:
     const QList<QByteArray> lines = file.readAll().split('\n');
     QVERIFY(lines.size() >= 2);
     QCOMPARE(embedded, QString::fromLatin1(lines.at(1).trimmed()));
-    QCOMPARE(embedded, QStringLiteral("RWQbGIWITaXWWcnz2W6iqyrRGwx+y4uw/iq1dYBEqZ7c69bPEE+jWIlB"));
+    QCOMPARE(embedded, QStringLiteral("RWRGNMz/ZsdEosijgp4WpbaK5qKstqTlf01wv9cf9aENyYlSg7kmpXwx"));
     const auto parsed = MinisignPublicKey::parse(embedded);
     QVERIFY(parsed.has_value());
 
@@ -646,7 +640,7 @@ private slots:
     QByteArray sums;
     for (const QString &name : expectedReleasePackages(version))
       sums += sha256Hex(name == packageName ? packageBytes : QByteArray("other")) + "  " + name.toUtf8() + "\n";
-    const QByteArray signature = signer.sign(sums);
+    const QByteArray signature = signer.sign(sums, trustedComment(version));
 
     auto serve = [&](const QByteArray &sumsBody, const QByteArray &sigBody, const QByteArray &pkgBody) {
       server.files.clear();
@@ -686,6 +680,20 @@ private slots:
     QByteArray badSig = signature;
     badSig.replace("trusted comment:", "trusted comment: altered");
     serve(sums, badSig, packageBytes);
+    QVERIFY(!download(&error));
+    QVERIFY2(error.contains(QStringLiteral("signature")), qPrintable(error));
+
+    // A valid signature for another release, another app, or with an arbitrary
+    // comment must not install anything.
+    for (const QByteArray &comment : {QByteArray("zfeed v0.2.0 SHA256SUMS"), QByteArray("zledger v0.3.0 SHA256SUMS"),
+                                     QByteArray("timestamp:0 file:SHA256SUMS hashed"), QByteArray("zfeed v0.3.0")}) {
+      serve(sums, signer.sign(sums, comment), packageBytes);
+      QVERIFY(!download(&error));
+      QVERIFY2(error.contains(QStringLiteral("different release")), qPrintable(error));
+    }
+
+    TestSigner wrong;
+    serve(sums, wrong.sign(sums, trustedComment(version)), packageBytes);
     QVERIFY(!download(&error));
     QVERIFY2(error.contains(QStringLiteral("signature")), qPrintable(error));
   }

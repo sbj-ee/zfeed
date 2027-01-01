@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVariant>
+#include <type_traits>
 
 namespace zfeed {
 
@@ -23,6 +24,11 @@ constexpr int kMinIntervalMin = 15;
 constexpr qint64 kDay = 24 * 60 * 60;
 
 QString queryError(const QSqlQuery &q) { return q.lastError().text(); }
+
+// Qt stores a null QString as SQL NULL; store empty text instead.
+template <typename T, typename = std::enable_if_t<!std::is_convertible_v<T, QString>>>
+QVariant sqlValue(const T &v) { return QVariant::fromValue(v); }
+QVariant sqlValue(const QString &v) { return v.isNull() ? QStringLiteral("") : v; }
 
 Feed readFeed(const QSqlQuery &q) {
   Feed f;
@@ -67,7 +73,9 @@ QString normalizeFeedUrl(const QString &input) {
 
 QString hostOf(const QString &url) {
   const QUrl u(url.trimmed());
-  QString host = u.host().toLower();
+  QString host = u.host(QUrl::EncodeUnicode).toLower();
+  if (!host.isEmpty())
+    host = QString::fromLatin1(QUrl::toAce(host));
   if (host.endsWith(QLatin1Char('.')))
     host.chop(1);
   return host;
@@ -208,9 +216,9 @@ qint64 Store::addFeed(const QString &url, const QString &title, const QString &f
   }
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("INSERT INTO feeds(url, title, folder) VALUES (?, ?, ?)"));
-  q.addBindValue(normalized);
-  q.addBindValue(title.trimmed());
-  q.addBindValue(folder.trimmed());
+  q.addBindValue(sqlValue(normalized));
+  q.addBindValue(sqlValue(title.trimmed()));
+  q.addBindValue(sqlValue(folder.trimmed()));
   if (!q.exec()) {
     if (error)
       *error = queryError(q);
@@ -222,7 +230,7 @@ qint64 Store::addFeed(const QString &url, const QString &title, const QString &f
 bool Store::removeFeed(qint64 id, QString *error) {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("DELETE FROM feeds WHERE id = ?"));
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(id));
   if (!q.exec()) {
     if (error)
       *error = queryError(q);
@@ -234,8 +242,8 @@ bool Store::removeFeed(qint64 id, QString *error) {
 bool Store::renameFeed(qint64 id, const QString &title, QString *error) {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("UPDATE feeds SET title = ? WHERE id = ?"));
-  q.addBindValue(title.trimmed());
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(title.trimmed()));
+  q.addBindValue(sqlValue(id));
   if (!q.exec()) {
     if (error)
       *error = queryError(q);
@@ -247,8 +255,8 @@ bool Store::renameFeed(qint64 id, const QString &title, QString *error) {
 bool Store::setFeedInterval(qint64 id, int minutes, QString *error) {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("UPDATE feeds SET interval_min = ? WHERE id = ?"));
-  q.addBindValue(qMax(kMinIntervalMin, minutes));
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(qMax(kMinIntervalMin, minutes)));
+  q.addBindValue(sqlValue(id));
   if (!q.exec()) {
     if (error)
       *error = queryError(q);
@@ -272,7 +280,7 @@ QList<Feed> Store::feeds() const {
 bool Store::feed(qint64 id, Feed *out) const {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("SELECT %1 FROM feeds WHERE id = ?").arg(kFeedCols));
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(id));
   if (!q.exec() || !q.next())
     return false;
   *out = readFeed(q);
@@ -282,7 +290,7 @@ bool Store::feed(qint64 id, Feed *out) const {
 qint64 Store::feedIdForUrl(const QString &url) const {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("SELECT id FROM feeds WHERE url = ?"));
-  q.addBindValue(normalizeFeedUrl(url));
+  q.addBindValue(sqlValue(normalizeFeedUrl(url)));
   if (q.exec() && q.next())
     return q.value(0).toLongLong();
   return 0;
@@ -292,9 +300,9 @@ bool Store::updateFeedMeta(qint64 id, const QString &title, const QString &siteU
   QSqlQuery q(m_db);
   // Keep a title the user typed; fill it in from the feed otherwise.
   q.prepare(QStringLiteral("UPDATE feeds SET title = CASE WHEN title = '' THEN ? ELSE title END, site_url = ? WHERE id = ?"));
-  q.addBindValue(title.trimmed());
-  q.addBindValue(siteUrl.trimmed());
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(title.trimmed()));
+  q.addBindValue(sqlValue(siteUrl.trimmed()));
+  q.addBindValue(sqlValue(id));
   return q.exec();
 }
 
@@ -305,11 +313,11 @@ bool Store::recordFetchSuccess(qint64 id, const QString &etag, const QString &la
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("UPDATE feeds SET etag = ?, last_modified = ?, last_fetch = ?, next_fetch = ?, "
                            "fail_count = 0, last_error = '' WHERE id = ?"));
-  q.addBindValue(etag);
-  q.addBindValue(lastModified);
-  q.addBindValue(now);
-  q.addBindValue(now + qMax(kMinIntervalMin, f.intervalMin) * 60LL);
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(etag));
+  q.addBindValue(sqlValue(lastModified));
+  q.addBindValue(sqlValue(now));
+  q.addBindValue(sqlValue(now + qMax(kMinIntervalMin, f.intervalMin) * 60LL));
+  q.addBindValue(sqlValue(id));
   return q.exec();
 }
 
@@ -320,11 +328,11 @@ bool Store::recordFetchFailure(qint64 id, const QString &error, qint64 now, int 
   const int fails = f.failCount + 1;
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("UPDATE feeds SET last_fetch = ?, next_fetch = ?, fail_count = ?, last_error = ? WHERE id = ?"));
-  q.addBindValue(now);
-  q.addBindValue(now + backoffSeconds(fails, f.intervalMin, retryAfterSec));
-  q.addBindValue(fails);
-  q.addBindValue(error);
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(now));
+  q.addBindValue(sqlValue(now + backoffSeconds(fails, f.intervalMin, retryAfterSec)));
+  q.addBindValue(sqlValue(fails));
+  q.addBindValue(sqlValue(error));
+  q.addBindValue(sqlValue(id));
   return q.exec();
 }
 
@@ -332,7 +340,7 @@ bool Store::scheduleNow(qint64 id) {
   QSqlQuery q(m_db);
   if (id > 0) {
     q.prepare(QStringLiteral("UPDATE feeds SET next_fetch = 0 WHERE id = ?"));
-    q.addBindValue(id);
+    q.addBindValue(sqlValue(id));
   } else {
     q.prepare(QStringLiteral("UPDATE feeds SET next_fetch = 0"));
   }
@@ -348,27 +356,27 @@ int Store::storeItems(qint64 feedId, const QList<ParsedItem> &items, qint64 now,
     const QString key = dedupeKey(p);
     QSqlQuery seen(m_db);
     seen.prepare(QStringLiteral("SELECT 1 FROM seen WHERE feed_id = ? AND dedupe_key = ?"));
-    seen.addBindValue(feedId);
-    seen.addBindValue(key);
+    seen.addBindValue(sqlValue(feedId));
+    seen.addBindValue(sqlValue(key));
     const bool wasSeen = seen.exec() && seen.next();
 
     QSqlQuery find(m_db);
     find.prepare(QStringLiteral("SELECT id FROM items WHERE feed_id = ? AND dedupe_key = ?"));
-    find.addBindValue(feedId);
-    find.addBindValue(key);
+    find.addBindValue(sqlValue(feedId));
+    find.addBindValue(sqlValue(key));
     const bool exists = find.exec() && find.next();
     if (exists) {
       // Refresh the text, keep read/star/force-shown state.
       QSqlQuery up(m_db);
       up.prepare(QStringLiteral("UPDATE items SET title = ?, summary = ?, content = ?, author = ?, link = ?, domain = ? "
                                 "WHERE id = ?"));
-      up.addBindValue(p.title.trimmed());
-      up.addBindValue(p.summary);
-      up.addBindValue(p.content);
-      up.addBindValue(p.author.trimmed());
-      up.addBindValue(p.link.trimmed());
-      up.addBindValue(hostOf(p.link));
-      up.addBindValue(find.value(0).toLongLong());
+      up.addBindValue(sqlValue(p.title.trimmed()));
+      up.addBindValue(sqlValue(p.summary));
+      up.addBindValue(sqlValue(p.content));
+      up.addBindValue(sqlValue(p.author.trimmed()));
+      up.addBindValue(sqlValue(p.link.trimmed()));
+      up.addBindValue(sqlValue(hostOf(p.link)));
+      up.addBindValue(sqlValue(find.value(0).toLongLong()));
       up.exec();
       continue;
     }
@@ -378,25 +386,25 @@ int Store::storeItems(qint64 feedId, const QList<ParsedItem> &items, qint64 now,
     ins.prepare(QStringLiteral(
         "INSERT INTO items(feed_id, dedupe_key, title, summary, content, author, link, domain, published_at, added_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
-    ins.addBindValue(feedId);
-    ins.addBindValue(key);
-    ins.addBindValue(p.title.trimmed());
-    ins.addBindValue(p.summary);
-    ins.addBindValue(p.content);
-    ins.addBindValue(p.author.trimmed());
-    ins.addBindValue(p.link.trimmed());
-    ins.addBindValue(hostOf(p.link));
-    ins.addBindValue(p.published > 0 ? p.published : now);
-    ins.addBindValue(now);
+    ins.addBindValue(sqlValue(feedId));
+    ins.addBindValue(sqlValue(key));
+    ins.addBindValue(sqlValue(p.title.trimmed()));
+    ins.addBindValue(sqlValue(p.summary));
+    ins.addBindValue(sqlValue(p.content));
+    ins.addBindValue(sqlValue(p.author.trimmed()));
+    ins.addBindValue(sqlValue(p.link.trimmed()));
+    ins.addBindValue(sqlValue(hostOf(p.link)));
+    ins.addBindValue(sqlValue(p.published > 0 ? p.published : now));
+    ins.addBindValue(sqlValue(now));
     if (!ins.exec())
       continue;
     ++added;
     const qint64 itemId = ins.lastInsertId().toLongLong();
     QSqlQuery mark(m_db);
     mark.prepare(QStringLiteral("INSERT OR IGNORE INTO seen(feed_id, dedupe_key, seen_at) VALUES (?, ?, ?)"));
-    mark.addBindValue(feedId);
-    mark.addBindValue(key);
-    mark.addBindValue(now);
+    mark.addBindValue(sqlValue(feedId));
+    mark.addBindValue(sqlValue(key));
+    mark.addBindValue(sqlValue(now));
     mark.exec();
     if (hideItem(m_db, itemId, active))
       ++hidden;
@@ -458,9 +466,9 @@ QList<Item> Store::items(ItemFilter filter, qint64 feedId, const QString &folder
   QSqlQuery q(m_db);
   q.prepare(sql);
   if (feedId > 0)
-    q.bindValue(QStringLiteral(":feed"), feedId);
+    q.bindValue(QStringLiteral(":feed"), sqlValue(feedId));
   else if (!folder.isEmpty())
-    q.bindValue(QStringLiteral(":folder"), folder);
+    q.bindValue(QStringLiteral(":folder"), sqlValue(folder));
   if (q.exec()) {
     while (q.next())
       out << readItem(q);
@@ -471,7 +479,7 @@ QList<Item> Store::items(ItemFilter filter, qint64 feedId, const QString &folder
 bool Store::item(qint64 id, Item *out) const {
   QSqlQuery q(m_db);
   q.prepare(kItemSelect + QStringLiteral(" WHERE i.id = ?"));
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(id));
   if (!q.exec() || !q.next())
     return false;
   *out = readItem(q);
@@ -481,8 +489,8 @@ bool Store::item(qint64 id, Item *out) const {
 bool Store::setRead(qint64 id, bool read) {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("UPDATE items SET is_read = ? WHERE id = ?"));
-  q.addBindValue(read ? 1 : 0);
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(read ? 1 : 0));
+  q.addBindValue(sqlValue(id));
   return q.exec();
 }
 
@@ -495,9 +503,9 @@ int Store::markAllRead(qint64 feedId, const QString &folder) {
   QSqlQuery q(m_db);
   q.prepare(sql);
   if (feedId > 0)
-    q.bindValue(QStringLiteral(":feed"), feedId);
+    q.bindValue(QStringLiteral(":feed"), sqlValue(feedId));
   else if (!folder.isEmpty())
-    q.bindValue(QStringLiteral(":folder"), folder);
+    q.bindValue(QStringLiteral(":folder"), sqlValue(folder));
   if (!q.exec())
     return 0;
   return q.numRowsAffected();
@@ -506,8 +514,8 @@ int Store::markAllRead(qint64 feedId, const QString &folder) {
 bool Store::setForceShown(qint64 id, bool shown) {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("UPDATE items SET force_shown = ? WHERE id = ?"));
-  q.addBindValue(shown ? 1 : 0);
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(shown ? 1 : 0));
+  q.addBindValue(sqlValue(id));
   return q.exec();
 }
 
@@ -521,9 +529,9 @@ int Store::unreadCount(qint64 feedId, const QString &folder) const {
   QSqlQuery q(m_db);
   q.prepare(sql);
   if (feedId > 0)
-    q.bindValue(QStringLiteral(":feed"), feedId);
+    q.bindValue(QStringLiteral(":feed"), sqlValue(feedId));
   else if (!folder.isEmpty())
-    q.bindValue(QStringLiteral(":folder"), folder);
+    q.bindValue(QStringLiteral(":folder"), sqlValue(folder));
   return q.exec() && q.next() ? q.value(0).toInt() : 0;
 }
 
@@ -543,8 +551,8 @@ int Store::applyRetention(qint64 now) {
       " ((is_read = 1 OR (force_shown = 0 AND EXISTS (SELECT 1 FROM item_hidden h WHERE h.item_id = items.id)))"
       "   AND added_at < :d90)"
       " OR added_at < :d180)"));
-  q.bindValue(QStringLiteral(":d90"), now - 90 * kDay);
-  q.bindValue(QStringLiteral(":d180"), now - 180 * kDay);
+  q.bindValue(QStringLiteral(":d90"), sqlValue(now - 90 * kDay));
+  q.bindValue(QStringLiteral(":d180"), sqlValue(now - 180 * kDay));
   if (!q.exec())
     return 0;
   return q.numRowsAffected();
@@ -578,9 +586,9 @@ qint64 Store::addRule(const QString &kind, const QString &pattern, bool preset, 
   }
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("INSERT OR IGNORE INTO rules(kind, pattern, preset) VALUES (?, ?, ?)"));
-  q.addBindValue(kind == QLatin1String("keyword") && p.contains(QLatin1Char(' ')) ? QStringLiteral("phrase") : kind);
-  q.addBindValue(p);
-  q.addBindValue(preset ? 1 : 0);
+  q.addBindValue(sqlValue(kind == QLatin1String("keyword") && p.contains(QLatin1Char(' ')) ? QStringLiteral("phrase") : kind));
+  q.addBindValue(sqlValue(p));
+  q.addBindValue(sqlValue(preset ? 1 : 0));
   if (!q.exec()) {
     if (error)
       *error = queryError(q);
@@ -589,15 +597,15 @@ qint64 Store::addRule(const QString &kind, const QString &pattern, bool preset, 
   recomputeHidden();
   QSqlQuery id(m_db);
   id.prepare(QStringLiteral("SELECT id FROM rules WHERE kind = ? AND pattern = ?"));
-  id.addBindValue(kind == QLatin1String("keyword") && p.contains(QLatin1Char(' ')) ? QStringLiteral("phrase") : kind);
-  id.addBindValue(p);
+  id.addBindValue(sqlValue(kind == QLatin1String("keyword") && p.contains(QLatin1Char(' ')) ? QStringLiteral("phrase") : kind));
+  id.addBindValue(sqlValue(p));
   return id.exec() && id.next() ? id.value(0).toLongLong() : 0;
 }
 
 bool Store::removeRule(qint64 id) {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("DELETE FROM rules WHERE id = ?"));
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(id));
   const bool ok = q.exec();
   recomputeHidden();
   return ok;
@@ -606,8 +614,8 @@ bool Store::removeRule(qint64 id) {
 bool Store::setRuleEnabled(qint64 id, bool enabled) {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("UPDATE rules SET enabled = ? WHERE id = ?"));
-  q.addBindValue(enabled ? 1 : 0);
-  q.addBindValue(id);
+  q.addBindValue(sqlValue(enabled ? 1 : 0));
+  q.addBindValue(sqlValue(id));
   const bool ok = q.exec();
   recomputeHidden();
   return ok;
@@ -632,7 +640,7 @@ void Store::recomputeHidden() {
 QString Store::setting(const QString &key, const QString &fallback) const {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("SELECT value FROM settings WHERE key = ?"));
-  q.addBindValue(key);
+  q.addBindValue(sqlValue(key));
   if (q.exec() && q.next())
     return q.value(0).toString();
   return fallback;
@@ -642,8 +650,8 @@ bool Store::setSetting(const QString &key, const QString &value) {
   QSqlQuery q(m_db);
   q.prepare(QStringLiteral("INSERT INTO settings(key, value) VALUES (?, ?) "
                            "ON CONFLICT(key) DO UPDATE SET value = excluded.value"));
-  q.addBindValue(key);
-  q.addBindValue(value);
+  q.addBindValue(sqlValue(key));
+  q.addBindValue(sqlValue(value));
   return q.exec();
 }
 

@@ -1,0 +1,108 @@
+# Runs only when a v* tag is pushed: build + test on Ubuntu 24.04, package the
+# .deb, write SHA256SUMS, sign it with minisign (SHA256SUMS.minisig) and create
+# the GitHub Release. macOS packaging is planned for v0.5.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Build Linux ${{ github.ref_name }}
+    runs-on: ubuntu-24.04
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check version and changelog for this tag
+        run: scripts/check-version.sh --tag "${GITHUB_REF_NAME}"
+
+      - name: Install Qt 6 + build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            qt6-base-dev qt6-qpa-plugins libgl1-mesa-dev cmake ninja-build g++ dpkg-dev \
+            libsodium-dev pkg-config
+
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DZFEED_WERROR=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package .deb
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          test -n "$version"
+          (cd build && cpack -G DEB)
+          test -s "build/zfeed_${version}_amd64.deb"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zfeed-release-linux
+          path: |
+            build/zfeed_*_amd64.deb
+          if-no-files-found: error
+
+  asset-gate:
+    name: Check release assets
+    needs: [linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+      - name: Require the Linux package
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          scripts/release-asset-gate.sh dist "$version"
+
+  publish:
+    name: Publish ${{ github.ref_name }}
+    needs: [linux, asset-gate]
+    runs-on: ubuntu-24.04
+    # zfeed's own signing secrets live in its "release" environment.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+      - name: Sign SHA256SUMS and create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign
+          scripts/check-version.sh --tag "$GITHUB_REF_NAME"
+          # Input: dist/zfeed-release-linux/zfeed_${version}_amd64.deb
+          scripts/sign-release.sh dist out "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" \
+            "out/zfeed_${version}_amd64.deb" \
+            "out/SHA256SUMS" \
+            "out/SHA256SUMS.minisig" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "zfeed $version" \
+            --generate-notes \
+            --verify-tag
