@@ -8,7 +8,7 @@ Daily listings are sent to bgp-stats＠lists.apnic.net.
 
 For historical data, please see https://thyme.apnic.net.
 
-If you have any comments please contact Philip Smith <pfsinoz＠gmail.com>.
+If you have any comments please contact the report maintainer <maintainer＠example.com>.
 
 IPv4 Routing Table Report   04:00 +10GMT Sat 02 Jan, 2027
 

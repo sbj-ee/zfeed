@@ -51,7 +51,7 @@ private slots:
     QVERIFY(!article::looksLikeHtml(nanog));
     QVERIFY(article::looksTabular(nanog));
     // Angle-bracketed addresses in plain mail are not HTML tags.
-    QVERIFY(!article::looksLikeHtml(QStringLiteral("Contact <pfsinoz@example.com> or <bob@example.org>\nnext line")));
+    QVERIFY(!article::looksLikeHtml(QStringLiteral("Contact <maintainer@example.com> or <bob@example.org>\nnext line")));
     QVERIFY(article::looksLikeHtml(fixture("hackaday-this-week-in-security.html")));
     QVERIFY(article::looksLikeHtml(QStringLiteral("Hello<br>world")));
     QVERIFY(!article::looksTabular(QStringLiteral("Just a normal paragraph of text.\nIt wraps over two lines.\n")));
@@ -63,7 +63,7 @@ private slots:
     view.showArticle(QString(), nanog, QUrl());
     const QString shown = view.toPlainText();
     QVERIFY(shown.contains(QStringLiteral("state of the Global\nIPv4 Routing Table")));
-    QVERIFY(shown.contains(QStringLiteral("<pfsinoz\uFF20gmail.com>")) || shown.contains(QStringLiteral("<pfsinoz")));
+    QVERIFY(shown.contains(QStringLiteral("<maintainer\uFF20example.com>")) || shown.contains(QStringLiteral("<maintainer")));
     // Every source line is still its own line.
     const int sourceLines = nanog.trimmed().count(QLatin1Char('\n')) + 1;
     QCOMPARE(shown.trimmed().count(QLatin1Char('\n')) + 1, sourceLines);
