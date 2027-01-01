@@ -41,3 +41,5 @@ qt_add_resources(zfeed_screenshots zfeed_screenshot_icons
   BASE "${CMAKE_SOURCE_DIR}/assets"
   PREFIX "/zfeed"
   FILES "${CMAKE_SOURCE_DIR}/assets/icons/zfeed-icon-256.png")
+add_test(NAME package_and_signing COMMAND ${CMAKE_SOURCE_DIR}/scripts/check-package.sh)
+set_tests_properties(package_and_signing PROPERTIES TIMEOUT 120)

@@ -30,8 +30,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            qt6-base-dev qt6-qpa-plugins libgl1-mesa-dev cmake ninja-build g++ dpkg-dev \
-            libsodium-dev pkg-config
+            qt6-base-dev qt6-qpa-plugins libgl1-mesa-dev cmake ninja-build g++ \
+            libsodium-dev pkg-config minisign dpkg-dev
 
       - name: Configure
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DZFEED_WERROR=ON
@@ -49,6 +49,8 @@ jobs:
           test -n "$version"
           (cd build && cpack -G DEB)
           test -s "build/zfeed_${version}_amd64.deb"
+          scripts/check-package.sh "build/zfeed_${version}_amd64.deb"
+          test -n "$(dpkg-deb -f "build/zfeed_${version}_amd64.deb" Depends)"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
