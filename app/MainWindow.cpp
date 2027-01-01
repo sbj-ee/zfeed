@@ -1,4 +1,7 @@
 #include "MainWindow.hpp"
+#include "ReadStateDelegate.hpp"
+
+#include "ArticleHtml.hpp"
 
 #include "FeedParser.hpp"
 #include "Rules.hpp"
@@ -108,6 +111,8 @@ void MainWindow::buildUi() {
   m_items = new QListWidget(split);
   m_items->setObjectName(QStringLiteral("itemList"));
   m_items->setWordWrap(true);
+  m_items->setItemDelegate(new ItemListDelegate(m_items));
+  m_feeds->setItemDelegate(new FeedTreeDelegate(m_feeds));
   m_reader = new SafeHtmlView(split);
   m_emptyHint = new QLabel(QStringLiteral("No feeds yet, use File > Import OPML or Add Feed"), m_items->viewport());
   m_emptyHint->setObjectName(QStringLiteral("emptyHint"));
@@ -294,6 +299,8 @@ void MainWindow::reloadFeeds() {
   auto *all = new QTreeWidgetItem(m_feeds);
   const int unreadAll = m_store->unreadCount();
   all->setText(0, unreadAll > 0 ? QStringLiteral("All Items (%1)").arg(unreadAll) : QStringLiteral("All Items"));
+  all->setData(0, LabelRole, QStringLiteral("All Items"));
+  all->setData(0, UnreadCountRole, unreadAll);
   all->setData(0, KindRole, QStringLiteral("all"));
 
   QHash<QString, QTreeWidgetItem *> folders;
@@ -306,6 +313,8 @@ void MainWindow::reloadFeeds() {
         parent = new QTreeWidgetItem(m_feeds);
         const int u = m_store->unreadCount(0, f.folder);
         parent->setText(0, u > 0 ? QStringLiteral("%1 (%2)").arg(f.folder).arg(u) : f.folder);
+        parent->setData(0, LabelRole, f.folder);
+        parent->setData(0, UnreadCountRole, u);
         parent->setData(0, KindRole, QStringLiteral("folder"));
         parent->setData(0, FolderRole, f.folder);
         parent->setExpanded(true);
@@ -322,6 +331,9 @@ void MainWindow::reloadFeeds() {
     if (!f.lastError.isEmpty())
       text += QStringLiteral("  ⚠");
     node->setText(0, text);
+    node->setData(0, LabelRole, displayTitle(f));
+    node->setData(0, UnreadCountRole, u);
+    node->setData(0, SuffixRole, f.lastError.isEmpty() ? QString() : QStringLiteral("  ⚠"));
     node->setToolTip(0, f.lastError.isEmpty() ? f.url : f.url + QStringLiteral("\n") + f.lastError);
     node->setData(0, IdRole, f.id);
     node->setData(0, KindRole, QStringLiteral("feed"));
@@ -352,6 +364,7 @@ void MainWindow::reloadItems() {
       text += QStringLiteral(" · ") + t;
     row->setText(text);
     row->setData(IdRole, it.id);
+    row->setData(ReadRole, it.read);
     QFont font = row->font();
     font.setBold(!it.read);
     row->setFont(font);
@@ -404,25 +417,19 @@ void MainWindow::showItem(qint64 id) {
       QFont font = row->font();
       font.setBold(false);
       row->setFont(font);
+      row->setData(ReadRole, true);
     }
     reloadFeeds();
   }
   QString body = it.content.isEmpty() ? it.summary : it.content;
   if (body.trimmed().isEmpty())
     body = QStringLiteral("<p><i>This item has no content. Open it in the browser to read it.</i></p>");
-  QString html = QStringLiteral("<h2>%1</h2>").arg(plainText(it.title).toHtmlEscaped());
-  html += QStringLiteral("<p style=\"color:#666\">%1").arg(it.feedTitle.toHtmlEscaped());
-  if (!it.author.isEmpty())
-    html += QStringLiteral(" · ") + it.author.toHtmlEscaped();
-  const QString t = when(it.publishedAt);
-  if (!t.isEmpty())
-    html += QStringLiteral(" · ") + t;
-  html += QStringLiteral("</p>");
+  QString header = article::renderHeader(plainText(it.title), it.feedTitle, it.author, when(it.publishedAt), it.link,
+                                         m_reader->palette());
   if (it.hidden)
-    html += QStringLiteral("<p><b>Hidden by rule:</b> %1</p>").arg(it.hiddenBy.toHtmlEscaped());
-  html += body;
+    header += QStringLiteral("<p><b>Hidden by rule:</b> %1</p>").arg(it.hiddenBy.toHtmlEscaped());
   QUrl base(it.link);
-  m_reader->showHtml(html, base);
+  m_reader->showArticle(header, body, base);
   updateStatus();
 }
 
@@ -538,8 +545,8 @@ void MainWindow::openCurrentInBrowser() {
 
 void MainWindow::openLink(const QUrl &url) {
   const QString scheme = url.scheme().toLower();
-  if (scheme != QLatin1String("http") && scheme != QLatin1String("https")) {
-    statusBar()->showMessage(QStringLiteral("Only http and https links can be opened."), 4000);
+  if (scheme != QLatin1String("http") && scheme != QLatin1String("https") && scheme != QLatin1String("mailto")) {
+    statusBar()->showMessage(QStringLiteral("Only http, https and mailto links can be opened."), 4000);
     return;
   }
   QDesktopServices::openUrl(url);

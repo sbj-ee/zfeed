@@ -2,6 +2,8 @@ add_executable(zfeed
   main.cpp
   MainWindow.cpp
   MainWindow.hpp
+  ReadStateDelegate.cpp
+  ReadStateDelegate.hpp
   SafeHtmlView.cpp
   SafeHtmlView.hpp
   Theme.cpp

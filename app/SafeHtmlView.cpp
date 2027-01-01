@@ -1,8 +1,11 @@
 #include "SafeHtmlView.hpp"
 
+#include "ArticleHtml.hpp"
 #include "HtmlSanitizer.hpp"
 
 #include <QDesktopServices>
+#include <QResizeEvent>
+#include <QTextDocument>
 
 namespace zfeed {
 
@@ -20,8 +23,34 @@ SafeHtmlView::SafeHtmlView(QWidget *parent) : QTextBrowser(parent) {
 void SafeHtmlView::showHtml(const QString &html, const QUrl &base) {
   m_base = base;
   m_blocked = 0;
-  const QString safe = html::sanitize(html, &m_blocked, false);
-  setHtml(safe);
+  // renderBody() sanitizes HTML bodies with the same rules; plain text is escaped.
+  setRendered(article::renderBody(html, &m_blocked));
+}
+
+void SafeHtmlView::setRendered(const QString &html) {
+  m_rendered = html;
+  document()->setDefaultStyleSheet(article::styleSheet(palette()));
+  setHtml(html);
+  updateMargins();
+}
+
+void SafeHtmlView::showArticle(const QString &headerHtml, const QString &body, const QUrl &base) {
+  m_base = base;
+  m_blocked = 0;
+  // Render the body on its own, so the header's tags don't make a plain-text
+  // body look like HTML.
+  setRendered(headerHtml + article::renderBody(body, &m_blocked));
+}
+
+void SafeHtmlView::updateMargins() {
+  // Keep lines at a readable length on wide windows.
+  const int extra = qMax(0, width() - kReadableWidth - 2 * kBaseMargin);
+  setViewportMargins(kBaseMargin + extra / 2, kBaseMargin / 2, kBaseMargin + extra - extra / 2, kBaseMargin / 2);
+}
+
+void SafeHtmlView::resizeEvent(QResizeEvent *event) {
+  QTextBrowser::resizeEvent(event);
+  updateMargins();
 }
 
 QVariant SafeHtmlView::loadResource(int type, const QUrl &name) {

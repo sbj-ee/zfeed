@@ -2,6 +2,7 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 
 set(ZFEED_UI_SOURCES
   ${CMAKE_SOURCE_DIR}/app/MainWindow.cpp ${CMAKE_SOURCE_DIR}/app/MainWindow.hpp
+  ${CMAKE_SOURCE_DIR}/app/ReadStateDelegate.cpp ${CMAKE_SOURCE_DIR}/app/ReadStateDelegate.hpp
   ${CMAKE_SOURCE_DIR}/app/SafeHtmlView.cpp ${CMAKE_SOURCE_DIR}/app/SafeHtmlView.hpp
   ${CMAKE_SOURCE_DIR}/app/Theme.cpp ${CMAKE_SOURCE_DIR}/app/Theme.hpp
   ${CMAKE_SOURCE_DIR}/app/Updater.cpp ${CMAKE_SOURCE_DIR}/app/Updater.hpp)
@@ -28,7 +29,9 @@ zfeed_test(tst_update)
 target_sources(tst_update PRIVATE ${CMAKE_SOURCE_DIR}/app/Updater.cpp ${CMAKE_SOURCE_DIR}/app/Updater.hpp
   ${CMAKE_SOURCE_DIR}/app/Theme.cpp ${CMAKE_SOURCE_DIR}/app/Theme.hpp)
 zfeed_test(tst_ui)
+zfeed_test(tst_article)
 target_sources(tst_ui PRIVATE ${ZFEED_UI_SOURCES})
+target_sources(tst_article PRIVATE ${ZFEED_UI_SOURCES})
 target_compile_definitions(tst_ui PRIVATE ZFEED_BINARY="$<TARGET_FILE:zfeed>")
 add_dependencies(tst_ui zfeed)
 
