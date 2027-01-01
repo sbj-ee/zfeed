@@ -9,9 +9,11 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColor>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QEvent>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
@@ -26,6 +28,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPalette>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
@@ -54,6 +57,13 @@ MainWindow::MainWindow(Store *store, QWidget *parent) : QMainWindow(parent), m_s
   m_fetcher->setUserAgent(QByteArray("zfeed/") + kVersionString + " (+https://github.com/sbj-ee/zfeed)");
   m_updater = new Updater(this, this);
   buildUi();
+#ifndef Q_OS_MACOS
+  // Keep the menu bar inside the window on Linux. When a global-menu service
+  // (com.canonical.AppMenu.Registrar) is on the session bus, Qt otherwise moves
+  // the menu bar out of the window, and desktops that do not show global menus
+  // then show no menu bar at all.
+  menuBar()->setNativeMenuBar(false);
+#endif
   buildMenus();
   resize(1200, 760);
 
@@ -99,6 +109,23 @@ void MainWindow::buildUi() {
   m_items->setObjectName(QStringLiteral("itemList"));
   m_items->setWordWrap(true);
   m_reader = new SafeHtmlView(split);
+  m_emptyHint = new QLabel(QStringLiteral("No feeds yet, use File > Import OPML or Add Feed"), m_items->viewport());
+  m_emptyHint->setObjectName(QStringLiteral("emptyHint"));
+  m_emptyHint->setAlignment(Qt::AlignCenter);
+  m_emptyHint->setWordWrap(true);
+  m_emptyHint->setContentsMargins(12, 12, 12, 12);
+  m_emptyHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+  {
+    // Muted, but readable: halfway between the text and the background.
+    QPalette pal = m_emptyHint->palette();
+    const QColor fg = pal.color(QPalette::Active, QPalette::Text);
+    const QColor bg = pal.color(QPalette::Active, QPalette::Base);
+    pal.setColor(QPalette::WindowText, QColor((fg.red() + bg.red()) / 2, (fg.green() + bg.green()) / 2,
+                                             (fg.blue() + bg.blue()) / 2));
+    m_emptyHint->setPalette(pal);
+  }
+  m_emptyHint->hide();
+  m_items->viewport()->installEventFilter(this);
   split->addWidget(m_feeds);
   split->addWidget(m_items);
   split->addWidget(m_reader);
@@ -129,6 +156,7 @@ void MainWindow::buildMenus() {
   add->setObjectName(QStringLiteral("addFeed"));
   auto *imp = file->addAction(QStringLiteral("&Import OPML…"), this, &MainWindow::importOpmlDialog);
   imp->setObjectName(QStringLiteral("importOpml"));
+  imp->setShortcut(QKeySequence::Open);
   file->addSeparator();
   auto *quit = file->addAction(QStringLiteral("&Quit"), this, &QWidget::close);
   quit->setShortcut(QKeySequence::Quit);
@@ -242,6 +270,20 @@ void MainWindow::reloadAll() {
   updateStatus();
 }
 
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+  if (m_emptyHint && watched == m_items->viewport() && event->type() == QEvent::Resize)
+    m_emptyHint->setGeometry(m_items->viewport()->rect());
+  return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::updateEmptyHint() {
+  const bool empty = m_store->feeds().isEmpty();
+  m_emptyHint->setGeometry(m_items->viewport()->rect());
+  m_emptyHint->setVisible(empty);
+  if (empty)
+    m_emptyHint->raise();
+}
+
 void MainWindow::reloadFeeds() {
   const qint64 selectedFeed = currentFeedId();
   const QString selectedFolder = currentFolder();
@@ -291,6 +333,7 @@ void MainWindow::reloadFeeds() {
     restore->setSelected(true);
   }
   m_loading = false;
+  updateEmptyHint();
 }
 
 void MainWindow::reloadItems() {

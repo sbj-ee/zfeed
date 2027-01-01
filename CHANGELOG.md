@@ -2,6 +2,18 @@
 
 All notable changes to zfeed are documented here.
 
+## [0.1.2] — 2027-01-01
+
+### Fixed
+
+- Keep the menu bar inside the zfeed window on Linux. When a desktop global-menu service (com.canonical.AppMenu.Registrar) is on the session bus, Qt moved the menu bar out of the window, and on desktops that do not display global menus no menu bar appeared at all.
+
+### Added
+
+- Ctrl+O opens **File > Import OPML…**.
+- When there are no feeds, the feed list shows "No feeds yet, use File > Import OPML or Add Feed".
+- `--import-opml <file>` imports an OPML file into the database (or the one given with `--database`), reports how many feeds were added on standard error, and then opens the window.
+
 ## [0.1.1] — 2026-12-31
 
 ### Fixed

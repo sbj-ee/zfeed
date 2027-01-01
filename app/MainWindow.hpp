@@ -5,6 +5,8 @@
 
 #include <QMainWindow>
 
+class QEvent;
+
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
@@ -49,9 +51,13 @@ public slots:
   void toggleUnreadOnly();
   void nextUnread();
 
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
   void buildUi();
   void buildMenus();
+  void updateEmptyHint();
   void reloadFeeds();
   void reloadItems();
   void showItem(qint64 id);
@@ -71,6 +77,7 @@ private:
   SafeHtmlView *m_reader = nullptr;
   QLabel *m_hiddenLabel = nullptr;
   QLabel *m_statusLabel = nullptr;
+  QLabel *m_emptyHint = nullptr;
   QTimer *m_timer = nullptr;
   QAction *m_unreadOnly = nullptr;
   qint64 m_currentItem = 0;
