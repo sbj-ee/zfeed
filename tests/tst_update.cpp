@@ -601,7 +601,7 @@ private slots:
     const QList<QByteArray> lines = file.readAll().split('\n');
     QVERIFY(lines.size() >= 2);
     QCOMPARE(embedded, QString::fromLatin1(lines.at(1).trimmed()));
-    QCOMPARE(embedded, QStringLiteral("RWRGNMz/ZsdEosijgp4WpbaK5qKstqTlf01wv9cf9aENyYlSg7kmpXwx"));
+    QCOMPARE(embedded, QStringLiteral("RWRfUdDvpeRA2cMrPVKW+kY+IG+Rwl0x1MpbbUESb4TqcsrMZZKL+gxO"));
     const auto parsed = MinisignPublicKey::parse(embedded);
     QVERIFY(parsed.has_value());
 

@@ -28,7 +28,7 @@ sha256sum -c SHA256SUMS
 sudo apt install ./zfeed_*.deb
 ```
 
-The signature's trusted comment must be `zfeed v<version> SHA256SUMS`. zfeed's minisign key ID is `A244C766FFCC3446`.
+The signature's trusted comment must be `zfeed v<version> SHA256SUMS`. zfeed's minisign key ID is `D940E4A5EFD0515F`.
 
 ## Use
 

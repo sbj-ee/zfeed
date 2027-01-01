@@ -78,8 +78,7 @@ jobs:
     name: Publish ${{ github.ref_name }}
     needs: [linux, asset-gate]
     runs-on: ubuntu-24.04
-    # zfeed's own signing secrets live in its "release" environment.
-    environment: release
+    # zfeed's own signing secrets are repository-level Actions secrets.
     permissions:
       contents: write
     steps:
@@ -94,6 +93,8 @@ jobs:
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then echo "::error::repository secret MINISIGN_SECRET_KEY is not set; refusing to publish an unsigned release"; exit 1; fi
+          if [ -z "$MINISIGN_PASSWORD" ]; then echo "::error::repository secret MINISIGN_PASSWORD is not set; refusing to publish an unsigned release"; exit 1; fi
           version="${GITHUB_REF_NAME#v}"
           sudo apt-get update -qq
           sudo apt-get install -y -qq minisign
