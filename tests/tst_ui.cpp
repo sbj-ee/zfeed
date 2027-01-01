@@ -11,8 +11,16 @@
 #include <QIcon>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
+#include <QProcess>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QPushButton>
+#include <QDir>
+#include <QLabel>
+#include <QProcessEnvironment>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidget>
@@ -184,6 +192,152 @@ private slots:
     Feed b;
     QVERIFY(s.feed(s.feedIdForUrl(server.url("/b")), &b));
     QCOMPARE(b.folder, QStringLiteral("Group"));
+  }
+
+
+  void menuBarIsInWindowWithFileMenu() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    MainWindow w(&s);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QMenuBar *bar = w.menuBar();
+    QVERIFY(bar);
+    QVERIFY(!bar->isNativeMenuBar());
+    QVERIFY(bar->isVisible());
+    QVERIFY(bar->height() > 0);
+    QStringList titles;
+    for (QAction *a : bar->actions())
+      titles << a->text();
+    QVERIFY2(titles.contains(QStringLiteral("&File")), qPrintable(titles.join(", ")));
+  }
+
+  void importOpmlHasCtrlOShortcut() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    MainWindow w(&s);
+    w.show();
+    auto *imp = w.findChild<QAction *>("importOpml");
+    QVERIFY(imp);
+    QCOMPARE(imp->shortcut(), QKeySequence(QKeySequence::Open));
+    QCOMPARE(imp->shortcut(), QKeySequence(QStringLiteral("Ctrl+O")));
+    QVERIFY(imp->isEnabled());
+  }
+
+  void emptyStateHint() {
+    QTemporaryDir dir;
+    MockServer server;
+    QVERIFY(server.start());
+    MockServer::Response r;
+    r.body = "<rss><channel><title>Mock</title><item><title>Fetched</title><guid>1</guid></item></channel></rss>";
+    server.routes.insert("/a", r);
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    MainWindow w(&s);
+    w.show();
+    auto *hint = w.findChild<QLabel *>("emptyHint");
+    QVERIFY(hint);
+    QTRY_VERIFY(hint->isVisible());
+    QCOMPARE(hint->text(), QStringLiteral("No feeds yet, use File > Import OPML or Add Feed"));
+
+    QFile f(dir.filePath("subs.opml"));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QStringLiteral("<opml version=\"2.0\"><body><outline text=\"A\" xmlUrl=\"%1\"/></body></opml>")
+                .arg(server.url("/a"))
+                .toUtf8());
+    f.close();
+    QString err;
+    QCOMPARE(w.importOpmlFile(f.fileName(), &err), 1);
+    QVERIFY(!hint->isVisible());
+    QTRY_VERIFY(!w.fetcher()->isBusy());
+    QVERIFY(!hint->isVisible());
+  }
+
+  void commandLineImportOpml() {
+#ifndef ZFEED_BINARY
+    QSKIP("ZFEED_BINARY not defined");
+#else
+    QTemporaryDir dir;
+    MockServer server;
+    QVERIFY(server.start());
+    MockServer::Response r;
+    r.body = "<rss><channel><title>Mock</title><item><title>Fetched</title><guid>1</guid></item></channel></rss>";
+    server.routes.insert("/a", r);
+    server.routes.insert("/b", r);
+    const QString opml = dir.filePath("subs.opml");
+    {
+      QFile f(opml);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write(QStringLiteral("<opml version=\"2.0\"><body><outline text=\"Group\">"
+                             "<outline text=\"A\" xmlUrl=\"%1\"/><outline text=\"B\" xmlUrl=\"%2\"/>"
+                             "</outline></body></opml>")
+                  .arg(server.url("/a"), server.url("/b"))
+                  .toUtf8());
+    }
+    const QString db = dir.filePath("cli.db");
+    const QString home = dir.filePath("home");
+    QVERIFY(QDir().mkpath(home));
+
+    auto run = [&](const QStringList &args, QByteArray *stderrOut) {
+      QProcess p;
+      QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+      env.insert("HOME", home);
+      env.insert("XDG_DATA_HOME", home + "/.local/share");
+      env.insert("XDG_CONFIG_HOME", home + "/.config");
+      env.insert("QT_QPA_PLATFORM", "offscreen");
+      env.insert("ZFEED_NO_STARTUP_NETWORK", "1");
+      p.setProcessEnvironment(env);
+      p.start(QStringLiteral(ZFEED_BINARY), args);
+      if (!p.waitForStarted(5000))
+        return false;
+      // The import happens before the window opens; give it time, then quit.
+      QTest::qWait(2500);
+      p.terminate();
+      if (!p.waitForFinished(5000)) {
+        p.kill();
+        p.waitForFinished(2000);
+      }
+      *stderrOut = p.readAllStandardError();
+      return true;
+    };
+    auto feedCount = [](const QString &path) {
+      if (!QFile::exists(path))
+        return -1;
+      int n = -1;
+      {
+        QSqlDatabase d = QSqlDatabase::addDatabase("QSQLITE", "cli-check");
+        d.setDatabaseName(path);
+        if (d.open()) {
+          QSqlQuery q(d);
+          if (q.exec("SELECT COUNT(*) FROM feeds") && q.next())
+            n = q.value(0).toInt();
+          d.close();
+        }
+      }
+      QSqlDatabase::removeDatabase("cli-check");
+      return n;
+    };
+
+    QByteArray errOut;
+    QVERIFY(run({"--database", db, "--import-opml", opml}, &errOut));
+    QVERIFY2(errOut.contains("added 2 feed(s)"), errOut.constData());
+    QCOMPARE(feedCount(db), 2);
+    // --database was respected: nothing went into the default database.
+    QVERIFY(!QFile::exists(home + "/.local/share/zfeed/zfeed.db"));
+
+    // Importing again adds nothing new.
+    QVERIFY(run({"--database", db, "--import-opml", opml}, &errOut));
+    QVERIFY2(errOut.contains("added 0 feed(s)"), errOut.constData());
+    QCOMPARE(feedCount(db), 2);
+
+    // A missing file reports the error and still opens.
+    const QString db2 = dir.filePath("cli2.db");
+    QVERIFY(run({"--database", db2, "--import-opml", dir.filePath("missing.opml")}, &errOut));
+    QVERIFY2(errOut.contains("OPML import failed"), errOut.constData());
+    QCOMPARE(feedCount(db2), 0);
+#endif
   }
 
   void readerBlocksResources() {

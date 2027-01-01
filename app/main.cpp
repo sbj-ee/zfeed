@@ -13,6 +13,7 @@
 #include <QIcon>
 #include <QMessageBox>
 #include <QProcess>
+#include <QTextStream>
 
 using namespace zfeed;
 
@@ -37,6 +38,10 @@ int main(int argc, char *argv[]) {
   parser.addVersionOption();
   QCommandLineOption dbOption(QStringLiteral("database"), QStringLiteral("Database file."), QStringLiteral("path"));
   parser.addOption(dbOption);
+  QCommandLineOption importOpmlOption(QStringLiteral("import-opml"),
+                                     QStringLiteral("Import the feeds in an OPML file, then open the window."),
+                                     QStringLiteral("file"));
+  parser.addOption(importOpmlOption);
   parser.process(app);
 
   Store store;
@@ -48,6 +53,16 @@ int main(int argc, char *argv[]) {
   }
 
   MainWindow window(&store);
+  if (parser.isSet(importOpmlOption)) {
+    QTextStream err(stderr);
+    const QString file = parser.value(importOpmlOption);
+    QString importError;
+    const int added = window.importOpmlFile(file, &importError);
+    if (added < 0)
+      err << "zfeed: OPML import failed: " << importError << Qt::endl;
+    else
+      err << "zfeed: imported " << file << ": added " << added << " feed(s)." << Qt::endl;
+  }
   window.show();
   window.showFirstRunPromptIfNeeded();
   const int result = app.exec();

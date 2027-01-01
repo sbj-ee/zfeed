@@ -29,6 +29,8 @@ target_sources(tst_update PRIVATE ${CMAKE_SOURCE_DIR}/app/Updater.cpp ${CMAKE_SO
   ${CMAKE_SOURCE_DIR}/app/Theme.cpp ${CMAKE_SOURCE_DIR}/app/Theme.hpp)
 zfeed_test(tst_ui)
 target_sources(tst_ui PRIVATE ${ZFEED_UI_SOURCES})
+target_compile_definitions(tst_ui PRIVATE ZFEED_BINARY="$<TARGET_FILE:zfeed>")
+add_dependencies(tst_ui zfeed)
 
 add_executable(zfeed_screenshots screenshots.cpp ${ZFEED_UI_SOURCES})
 target_link_libraries(zfeed_screenshots PRIVATE zfeed_core Qt6::Widgets)
