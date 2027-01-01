@@ -36,7 +36,7 @@ private slots:
     server = std::make_unique<MockServer>();
     QVERIFY(server->start());
     fetcher = std::make_unique<Fetcher>(store.get());
-    fetcher->setUserAgent("zfeed/0.1.0 (+https://github.com/sbj-ee/zfeed)");
+    fetcher->setUserAgent("zfeed/" ZFEED_TEST_VERSION " (+https://github.com/sbj-ee/zfeed)");
   }
   void cleanup() {
     fetcher.reset();
@@ -75,7 +75,7 @@ private slots:
     QCOMPARE(server->requests.size(), 1);
     QVERIFY(!server->requests[0].headers.contains("if-none-match"));
     QCOMPARE(server->requests[0].headers.value("user-agent"),
-             QByteArray("zfeed/0.1.0 (+https://github.com/sbj-ee/zfeed)"));
+             QByteArray("zfeed/" ZFEED_TEST_VERSION " (+https://github.com/sbj-ee/zfeed)"));
 
     server->conditional = true;
     QVERIFY(run(id));
