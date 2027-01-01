@@ -210,6 +210,18 @@ qint64 Store::addFeed(const QString &url, const QString &title, const QString &f
     return 0;
   }
   if (const qint64 existing = feedIdForUrl(normalized)) {
+    QSqlQuery removed(m_db);
+    removed.prepare(QStringLiteral("SELECT removed FROM feeds WHERE id = ?"));
+    removed.addBindValue(sqlValue(existing));
+    if (removed.exec() && removed.next() && removed.value(0).toInt() != 0) {
+      // Bring back a removed feed together with the favorites it kept.
+      QSqlQuery restore(m_db);
+      restore.prepare(QStringLiteral("UPDATE feeds SET removed = 0, folder = ? WHERE id = ?"));
+      restore.addBindValue(sqlValue(folder.trimmed()));
+      restore.addBindValue(sqlValue(existing));
+      restore.exec();
+      return existing;
+    }
     if (error)
       *error = QStringLiteral("That feed is already in the list.");
     return existing;
@@ -229,14 +241,38 @@ qint64 Store::addFeed(const QString &url, const QString &title, const QString &f
 
 bool Store::removeFeed(qint64 id, QString *error) {
   QSqlQuery q(m_db);
-  q.prepare(QStringLiteral("DELETE FROM feeds WHERE id = ?"));
-  q.addBindValue(sqlValue(id));
-  if (!q.exec()) {
+  // Favorites survive feed removal: they stay under Favorites, attached to a
+  // hidden feed row. Other items of the feed are deleted with it.
+  if (!m_db.transaction()) {
     if (error)
-      *error = queryError(q);
+      *error = m_db.lastError().text();
     return false;
   }
-  return true;
+  q.prepare(QStringLiteral("SELECT COUNT(*) FROM items WHERE feed_id = ? AND is_starred = 1"));
+  q.addBindValue(sqlValue(id));
+  const bool hasFavorites = q.exec() && q.next() && q.value(0).toInt() > 0;
+  bool ok = true;
+  if (hasFavorites) {
+    q.prepare(QStringLiteral("DELETE FROM items WHERE feed_id = ? AND is_starred = 0"));
+    q.addBindValue(sqlValue(id));
+    ok = q.exec();
+    if (ok) {
+      q.prepare(QStringLiteral("UPDATE feeds SET removed = 1 WHERE id = ?"));
+      q.addBindValue(sqlValue(id));
+      ok = q.exec();
+    }
+  } else {
+    q.prepare(QStringLiteral("DELETE FROM feeds WHERE id = ?"));
+    q.addBindValue(sqlValue(id));
+    ok = q.exec();
+  }
+  if (!ok) {
+    if (error)
+      *error = queryError(q);
+    m_db.rollback();
+    return false;
+  }
+  return m_db.commit();
 }
 
 bool Store::renameFeed(qint64 id, const QString &title, QString *error) {
@@ -268,7 +304,7 @@ bool Store::setFeedInterval(qint64 id, int minutes, QString *error) {
 QList<Feed> Store::feeds() const {
   QList<Feed> out;
   QSqlQuery q(m_db);
-  if (q.exec(QStringLiteral("SELECT %1 FROM feeds ORDER BY folder COLLATE NOCASE, "
+  if (q.exec(QStringLiteral("SELECT %1 FROM feeds WHERE removed = 0 ORDER BY folder COLLATE NOCASE, "
                             "CASE WHEN title = '' THEN url ELSE title END COLLATE NOCASE")
                  .arg(kFeedCols))) {
     while (q.next())
@@ -458,6 +494,8 @@ QList<Item> Store::items(ItemFilter filter, qint64 feedId, const QString &folder
     sql += kNotHidden;
   if (filter == ItemFilter::Unread)
     sql += QStringLiteral(" AND i.is_read = 0 ");
+  if (filter == ItemFilter::Favorites)
+    sql += QStringLiteral(" AND i.is_starred = 1 ");
   if (feedId > 0)
     sql += QStringLiteral(" AND i.feed_id = :feed ");
   else if (!folder.isEmpty())
@@ -509,6 +547,31 @@ int Store::markAllRead(qint64 feedId, const QString &folder) {
   if (!q.exec())
     return 0;
   return q.numRowsAffected();
+}
+
+bool Store::setStarred(qint64 id, bool starred) {
+  QSqlQuery q(m_db);
+  q.prepare(QStringLiteral("UPDATE items SET is_starred = ? WHERE id = ?"));
+  q.addBindValue(sqlValue(starred ? 1 : 0));
+  q.addBindValue(sqlValue(id));
+  if (!q.exec())
+    return false;
+  if (!starred) {
+    // A removed feed whose last favorite was cleared has nothing left to keep.
+    QSqlQuery cleanup(m_db);
+    cleanup.prepare(QStringLiteral("DELETE FROM feeds WHERE removed = 1 AND NOT EXISTS "
+                                   "(SELECT 1 FROM items WHERE items.feed_id = feeds.id AND is_starred = 1)"));
+    cleanup.exec();
+  }
+  return true;
+}
+
+int Store::favoriteCount() const {
+  // Favorites hidden by mute rules are not counted, like the other lists.
+  QSqlQuery q(m_db);
+  if (q.exec(QStringLiteral("SELECT COUNT(*) FROM items i WHERE i.is_starred = 1 ") + kNotHidden) && q.next())
+    return q.value(0).toInt();
+  return 0;
 }
 
 bool Store::setForceShown(qint64 id, bool shown) {

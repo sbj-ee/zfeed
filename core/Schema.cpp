@@ -60,6 +60,12 @@ const QList<Migration> &migrations() {
                           " PRIMARY KEY (feed_id, dedupe_key))"),
            QStringLiteral("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"),
        }},
+      {2,
+       {
+           // A removed feed that still has favorites stays as a hidden row, so
+           // those items keep their feed title and remain under Favorites.
+           QStringLiteral("ALTER TABLE feeds ADD COLUMN removed INTEGER NOT NULL DEFAULT 0"),
+       }},
   };
   return steps;
 }

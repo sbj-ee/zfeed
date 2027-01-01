@@ -50,6 +50,7 @@ public slots:
   void openCurrentInBrowser();
   void toggleUnreadOnly();
   void nextUnread();
+  void toggleFavorite(qint64 itemId);
 
 protected:
   bool eventFilter(QObject *watched, QEvent *event) override;
@@ -66,6 +67,8 @@ private:
   void onFeedSelection();
   void onItemSelection();
   void openLink(const QUrl &url);
+  void updateFavoriteAction();
+  QString currentKind() const;
   qint64 currentFeedId() const;
   QString currentFolder() const;
 
@@ -80,6 +83,7 @@ private:
   QLabel *m_emptyHint = nullptr;
   QTimer *m_timer = nullptr;
   QAction *m_unreadOnly = nullptr;
+  QAction *m_favorite = nullptr;
   qint64 m_currentItem = 0;
   bool m_loading = false;
 };

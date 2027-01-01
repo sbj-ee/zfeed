@@ -111,7 +111,9 @@ void MainWindow::buildUi() {
   m_items = new QListWidget(split);
   m_items->setObjectName(QStringLiteral("itemList"));
   m_items->setWordWrap(true);
-  m_items->setItemDelegate(new ItemListDelegate(m_items));
+  auto *itemDelegate = new ItemListDelegate(m_items);
+  m_items->setItemDelegate(itemDelegate);
+  connect(itemDelegate, &ItemListDelegate::starClicked, this, &MainWindow::toggleFavorite);
   m_feeds->setItemDelegate(new FeedTreeDelegate(m_feeds));
   m_reader = new SafeHtmlView(split);
   m_emptyHint = new QLabel(QStringLiteral("No feeds yet, use File > Import OPML or Add Feed"), m_items->viewport());
@@ -216,6 +218,11 @@ void MainWindow::buildMenus() {
       reloadAll();
     }
   })->setShortcut(QKeySequence(QStringLiteral("M")));
+  m_favorite = item->addAction(QStringLiteral("&Favorite"));
+  m_favorite->setCheckable(true);
+  m_favorite->setShortcut(QKeySequence(Qt::Key_S));
+  m_favorite->setObjectName(QStringLiteral("favorite"));
+  connect(m_favorite, &QAction::triggered, this, [this] { toggleFavorite(m_currentItem); });
   auto *all = item->addAction(QStringLiteral("Mark All as Read"), this, &MainWindow::markAllRead);
   all->setObjectName(QStringLiteral("markAllRead"));
   auto *open = item->addAction(QStringLiteral("&Open in Browser"), this, &MainWindow::openCurrentInBrowser);
@@ -303,8 +310,16 @@ void MainWindow::reloadFeeds() {
   all->setData(0, UnreadCountRole, unreadAll);
   all->setData(0, KindRole, QStringLiteral("all"));
 
+  auto *favorites = new QTreeWidgetItem(m_feeds);
+  const int favoriteCount = m_store->favoriteCount();
+  favorites->setText(0, QStringLiteral("Favorites (%1)").arg(favoriteCount));
+  favorites->setData(0, LabelRole, QStringLiteral("Favorites (%1)").arg(favoriteCount));
+  favorites->setData(0, KindRole, QStringLiteral("favorites"));
+
   QHash<QString, QTreeWidgetItem *> folders;
   QTreeWidgetItem *restore = selectedKind == QLatin1String("all") || selectedKind.isEmpty() ? all : nullptr;
+  if (selectedKind == QLatin1String("favorites"))
+    restore = favorites;
   for (const Feed &f : m_store->feeds()) {
     QTreeWidgetItem *parent = nullptr;
     if (!f.folder.isEmpty()) {
@@ -352,8 +367,13 @@ void MainWindow::reloadItems() {
   const qint64 keep = m_currentItem;
   m_loading = true;
   m_items->clear();
-  const ItemFilter filter = m_unreadOnly && m_unreadOnly->isChecked() ? ItemFilter::Unread : ItemFilter::All;
-  const QList<Item> list = m_store->items(filter, currentFeedId(), currentFolder());
+  const bool favoritesOnly = currentKind() == QLatin1String("favorites");
+  const bool unreadOnly = m_unreadOnly && m_unreadOnly->isChecked();
+  const ItemFilter filter = favoritesOnly ? ItemFilter::Favorites
+                                          : (unreadOnly ? ItemFilter::Unread : ItemFilter::All);
+  QList<Item> list = m_store->items(filter, currentFeedId(), currentFolder());
+  if (favoritesOnly && unreadOnly)
+    list.removeIf([](const Item &it) { return it.read; });
   QListWidgetItem *restore = nullptr;
   for (const Item &it : list) {
     auto *row = new QListWidgetItem(m_items);
@@ -365,6 +385,7 @@ void MainWindow::reloadItems() {
     row->setText(text);
     row->setData(IdRole, it.id);
     row->setData(ReadRole, it.read);
+    row->setData(StarredRole, it.starred);
     QFont font = row->font();
     font.setBold(!it.read);
     row->setFont(font);
@@ -425,7 +446,8 @@ void MainWindow::showItem(qint64 id) {
   if (body.trimmed().isEmpty())
     body = QStringLiteral("<p><i>This item has no content. Open it in the browser to read it.</i></p>");
   QString header = article::renderHeader(plainText(it.title), it.feedTitle, it.author, when(it.publishedAt), it.link,
-                                         m_reader->palette());
+                                         m_reader->palette(), it.starred);
+  updateFavoriteAction();
   if (it.hidden)
     header += QStringLiteral("<p><b>Hidden by rule:</b> %1</p>").arg(it.hiddenBy.toHtmlEscaped());
   QUrl base(it.link);
@@ -456,10 +478,13 @@ void MainWindow::addFeedDialog() {
 }
 
 bool MainWindow::addFeedUrl(const QString &url, QString *error) {
-  const qint64 before = m_store->feedIdForUrl(url);
-  const qint64 id = m_store->addFeed(url, QString(), QString(), error);
-  if (id == 0 || (before != 0 && id == before))
+  QString localError;
+  const qint64 id = m_store->addFeed(url, QString(), QString(), &localError);
+  if (id == 0 || !localError.isEmpty()) {
+    if (error)
+      *error = localError;
     return false;
+  }
   reloadFeeds();
   m_fetcher->refreshFeed(id);
   return true;
@@ -510,12 +535,45 @@ void MainWindow::removeSelectedFeed() {
   if (id <= 0 || !m_store->feed(id, &f))
     return;
   if (QMessageBox::question(this, QStringLiteral("Remove Feed"),
-                            QStringLiteral("Remove %1 and its items?").arg(displayTitle(f))) != QMessageBox::Yes)
+                            QStringLiteral("Remove %1? Its favorites are kept under Favorites.").arg(displayTitle(f))) != QMessageBox::Yes)
     return;
   m_store->removeFeed(id);
   m_currentItem = 0;
   m_reader->clear();
   reloadAll();
+}
+
+QString MainWindow::currentKind() const {
+  auto *it = m_feeds->currentItem();
+  return it ? it->data(0, KindRole).toString() : QString();
+}
+
+void MainWindow::updateFavoriteAction() {
+  if (!m_favorite)
+    return;
+  Item it;
+  const bool have = m_currentItem > 0 && m_store->item(m_currentItem, &it);
+  m_favorite->setEnabled(have);
+  m_favorite->setChecked(have && it.starred);
+}
+
+void MainWindow::toggleFavorite(qint64 itemId) {
+  Item it;
+  if (itemId <= 0 || !m_store->item(itemId, &it))
+    return;
+  m_store->setStarred(itemId, !it.starred);
+  reloadFeeds();
+  reloadItems();
+  if (m_currentItem == itemId) {
+    Item updated;
+    if (m_store->item(itemId, &updated))
+      showItem(itemId);
+    else {
+      m_currentItem = 0;
+      m_reader->clear();
+    }
+  }
+  updateFavoriteAction();
 }
 
 void MainWindow::markAllRead() {
@@ -544,6 +602,11 @@ void MainWindow::openCurrentInBrowser() {
 }
 
 void MainWindow::openLink(const QUrl &url) {
+  if (url.scheme().compare(QLatin1String("zfeed"), Qt::CaseInsensitive) == 0) {
+    if (url.toString().contains(QLatin1String("favorite")))
+      toggleFavorite(m_currentItem);
+    return;
+  }
   const QString scheme = url.scheme().toLower();
   if (scheme != QLatin1String("http") && scheme != QLatin1String("https") && scheme != QLatin1String("mailto")) {
     statusBar()->showMessage(QStringLiteral("Only http, https and mailto links can be opened."), 4000);

@@ -231,9 +231,15 @@ QString renderBody(const QString &body, int *blockedImages) {
 }
 
 QString renderHeader(const QString &title, const QString &feedTitle, const QString &author, const QString &when,
-                     const QString &link, const QPalette &palette) {
+                     const QString &link, const QPalette &palette,
+                     bool starred) {
   const QColor muted = blend(palette.color(QPalette::Text), palette.color(QPalette::Base), 0.62);
-  QString html = QStringLiteral("<h2 class=\"title\">%1</h2>").arg(title.toHtmlEscaped());
+  const QString star = starred ? QStringLiteral("\u2605") : QStringLiteral("\u2606");
+  const QString starColor = starred ? QStringLiteral("#f2b61e") : cssColor(muted);
+  QString html = QStringLiteral("<h2 class=\"title\"><a class=\"favorite\" href=\"zfeed:favorite\" "
+                                "style=\"color:%1; text-decoration:none;\" title=\"%2\">%3</a> %4</h2>")
+                     .arg(starColor, starred ? QStringLiteral("Remove from Favorites") : QStringLiteral("Add to Favorites"),
+                          star, title.toHtmlEscaped());
   html += QStringLiteral("<p class=\"meta\" style=\"color:%1\">%2").arg(cssColor(muted), feedTitle.toHtmlEscaped());
   if (!author.isEmpty())
     html += QStringLiteral(" · ") + author.toHtmlEscaped();

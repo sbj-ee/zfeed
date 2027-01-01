@@ -1,7 +1,9 @@
 #include "ReadStateDelegate.hpp"
 
 #include <QApplication>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 
 #include <algorithm>
 #include <cmath>
@@ -48,6 +50,49 @@ QColor brightTextColor(const QPalette &palette) {
   return isDark(palette) ? QColor(Qt::white) : palette.color(QPalette::Text);
 }
 
+namespace {
+QPainterPath starPath(const QPointF &c, double outer, double inner) {
+  QPainterPath path;
+  for (int i = 0; i < 10; ++i) {
+    const double r = (i % 2 == 0) ? outer : inner;
+    const double a = -M_PI / 2 + i * M_PI / 5;
+    const QPointF pt(c.x() + r * std::cos(a), c.y() + r * std::sin(a));
+    if (i == 0)
+      path.moveTo(pt);
+    else
+      path.lineTo(pt);
+  }
+  path.closeSubpath();
+  return path;
+}
+} // namespace
+
+QColor starFillColor(const QPalette &palette, bool selected) {
+  const QColor gold(0xf2, 0xb6, 0x1e);
+  if (!selected)
+    return gold;
+  const QColor bg = palette.color(QPalette::Highlight);
+  if (contrast(gold, bg) >= 2.0)
+    return gold;
+  return selectedTextColor(palette);
+}
+
+QColor starOutlineColor(const QPalette &palette, bool selected) {
+  // Subtle, but kept far enough from the row background to stay visible.
+  const QColor bg = selected ? palette.color(QPalette::Highlight) : palette.color(QPalette::Base);
+  const QColor fg = selected ? selectedTextColor(palette) : palette.color(QPalette::Text);
+  for (double part : {0.55, 0.7, 0.85, 1.0}) {
+    const QColor c = mix(fg, bg, part);
+    if (contrast(c, bg) >= 3.0)
+      return c;
+  }
+  return fg;
+}
+
+QRect ItemListDelegate::starRect(const QRect &rowRect) {
+  return QRect(rowRect.right() - kStarArea + 1, rowRect.top(), kStarArea, rowRect.height());
+}
+
 void ItemListDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const {
   QStyledItemDelegate::initStyleOption(option, index);
   const QVariant read = index.data(ReadRole);
@@ -66,7 +111,7 @@ void ItemListDelegate::initStyleOption(QStyleOptionViewItem *option, const QMode
 
 QSize ItemListDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const {
   QSize s = QStyledItemDelegate::sizeHint(option, index);
-  s.rwidth() += 14; // room for the unread dot
+  s.rwidth() += 14 + kStarArea; // room for the unread dot and the star
   return s;
 }
 
@@ -75,7 +120,7 @@ void ItemListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
   initStyleOption(&opt, index);
   const QRect full = opt.rect;
   const int dotArea = 14;
-  opt.rect = full.adjusted(dotArea, 0, 0, 0);
+  opt.rect = full.adjusted(dotArea, 0, -kStarArea, 0);
   const QWidget *w = opt.widget;
   QStyle *style = w ? w->style() : QApplication::style();
   // Paint the background across the whole row, including the dot area.
@@ -99,6 +144,40 @@ void ItemListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
     painter->drawEllipse(QPoint(full.left() + dotArea / 2, y), d / 2 + 1, d / 2 + 1);
     painter->restore();
   }
+
+  const QVariant starred = index.data(StarredRole);
+  if (starred.isValid()) {
+    const bool selected = option.state & QStyle::State_Selected;
+    const QRect area = starRect(full);
+    const QFontMetrics fm(opt.font);
+    const QPointF c(area.center().x(), full.top() + 4 + fm.ascent() / 2.0);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    const QPainterPath path = starPath(c, 7.5, 3.2);
+    if (starred.toBool()) {
+      const QColor fill = starFillColor(option.palette, selected);
+      painter->setBrush(fill);
+      painter->setPen(QPen(fill.darker(140), 1));
+    } else {
+      painter->setBrush(Qt::NoBrush);
+      painter->setPen(QPen(starOutlineColor(option.palette, selected), 1.3));
+    }
+    painter->drawPath(path);
+    painter->restore();
+  }
+}
+
+bool ItemListDelegate::editorEvent(QEvent *event, QAbstractItemModel *model, const QStyleOptionViewItem &option,
+                                  const QModelIndex &index) {
+  if (event->type() == QEvent::MouseButtonRelease) {
+    auto *me = static_cast<QMouseEvent *>(event);
+    if (me->button() == Qt::LeftButton && index.data(StarredRole).isValid() &&
+        starRect(option.rect).contains(me->position().toPoint())) {
+      emit starClicked(index.data(Qt::UserRole + 1).toLongLong());
+      return true;
+    }
+  }
+  return QStyledItemDelegate::editorEvent(event, model, option, index);
 }
 
 void FeedTreeDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const {
