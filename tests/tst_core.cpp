@@ -272,6 +272,182 @@ private slots:
     }
   }
 
+
+  void favoritesPersistAndSurviveRetention() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("zfeed.db");
+    qint64 favId = 0;
+    qint64 plainId = 0;
+    {
+      Store s;
+      QVERIFY(s.open(path));
+      const qint64 feed = s.addFeed("https://example.com/feed");
+      ParsedItem a;
+      a.guid = "fav";
+      a.title = "Favorite old";
+      ParsedItem b;
+      b.guid = "plain";
+      b.title = "Plain old";
+      const qint64 now = 20000000;
+      s.storeItems(feed, {a, b}, now - 400 * 24 * 3600);
+      for (const Item &it : s.items(ItemFilter::All)) {
+        if (it.title == "Favorite old")
+          favId = it.id;
+        else
+          plainId = it.id;
+      }
+      QVERIFY(s.setStarred(favId, true));
+      s.setRead(favId, true);
+      s.setRead(plainId, true);
+      QCOMPARE(s.favoriteCount(), 1);
+      QCOMPARE(s.items(ItemFilter::Favorites).size(), 1);
+      s.markAllRead();
+      Item it;
+      QVERIFY(s.item(favId, &it));
+      QVERIFY(it.starred);
+      QVERIFY(it.read);
+      QCOMPARE(s.applyRetention(now), 1);
+      QVERIFY(s.item(favId, &it));
+      QVERIFY(it.starred);
+      QVERIFY(!s.item(plainId, &it));
+      QCOMPARE(s.applyRetention(now + 400 * 24 * 3600), 0);
+      QVERIFY(s.item(favId, &it));
+      QVERIFY(it.starred);
+    }
+    {
+      Store s;
+      QVERIFY(s.open(path));
+      Item it;
+      QVERIFY(s.item(favId, &it));
+      QVERIFY(it.starred);
+      QCOMPARE(s.favoriteCount(), 1);
+    }
+  }
+
+  void favoritesSurviveFeedRemoval() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    const qint64 feed = s.addFeed("https://example.com/keep.xml", "Keep Feed");
+    const qint64 other = s.addFeed("https://example.org/other.xml", "Other Feed");
+    ParsedItem a;
+    a.guid = "star";
+    a.title = "Starred story";
+    ParsedItem b;
+    b.guid = "plain";
+    b.title = "Plain story";
+    s.storeItems(feed, {a, b}, 1000);
+    ParsedItem c;
+    c.guid = "other";
+    c.title = "Other story";
+    s.storeItems(other, {c}, 1000);
+    qint64 star = 0;
+    for (const Item &it : s.items(ItemFilter::All))
+      if (it.title == "Starred story")
+        star = it.id;
+    QVERIFY(s.setStarred(star, true));
+    QVERIFY(s.removeFeed(feed));
+    QCOMPARE(s.feeds().size(), 1);
+    QCOMPARE(s.feeds().first().id, other);
+    const auto favs = s.items(ItemFilter::Favorites);
+    QCOMPARE(favs.size(), 1);
+    QCOMPARE(favs.first().id, star);
+    QCOMPARE(favs.first().feedTitle, QStringLiteral("Keep Feed"));
+    QCOMPARE(s.favoriteCount(), 1);
+    bool plainGone = true;
+    for (const Item &it : s.items(ItemFilter::All))
+      if (it.title == "Plain story")
+        plainGone = false;
+    QVERIFY(plainGone);
+
+    // Adding the same address again restores the feed and its favorite.
+    QString err;
+    QCOMPARE(s.addFeed("https://example.com/keep.xml", {}, {}, &err), feed);
+    QVERIFY(err.isEmpty());
+    QCOMPARE(s.feeds().size(), 2);
+
+    // A feed with no favorites is deleted outright.
+    QVERIFY(s.removeFeed(other));
+    QCOMPARE(s.feedIdForUrl("https://example.org/other.xml"), 0);
+
+    // Clearing the last favorite of a removed feed drops the hidden feed row.
+    QVERIFY(s.removeFeed(feed));
+    QCOMPARE(s.feeds().size(), 0);
+    QVERIFY(s.setStarred(star, false));
+    QCOMPARE(s.feedIdForUrl("https://example.com/keep.xml"), 0);
+    QCOMPARE(s.favoriteCount(), 0);
+  }
+
+  void mutedFavoritesStayHidden() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    const qint64 feed = s.addFeed("https://example.com/feed");
+    ParsedItem a;
+    a.guid = "m";
+    a.title = "Election results tonight";
+    s.storeItems(feed, {a}, 1000);
+    const qint64 id = s.items(ItemFilter::All).first().id;
+    QVERIFY(s.setStarred(id, true));
+    QCOMPARE(s.favoriteCount(), 1);
+    s.addRule("keyword", "election");
+    QCOMPARE(s.hiddenCount(), 1);
+    QCOMPARE(s.favoriteCount(), 0);
+    QCOMPARE(s.items(ItemFilter::Favorites).size(), 0);
+    Item it;
+    QVERIFY(s.item(id, &it));
+    QVERIFY(it.starred);
+    for (const Rule &r : s.rules())
+      s.removeRule(r.id);
+    QCOMPARE(s.favoriteCount(), 1);
+    QCOMPARE(s.items(ItemFilter::Favorites).size(), 1);
+  }
+
+  void migrateFromSchema1() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("zfeed.db");
+    {
+      const QString conn = "v1";
+      QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", conn);
+      db.setDatabaseName(path);
+      QVERIFY(db.open());
+      QSqlQuery q(db);
+      QVERIFY(q.exec("CREATE TABLE feeds (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL DEFAULT '',"
+                     " site_url TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL DEFAULT '', interval_min INTEGER NOT NULL DEFAULT 60,"
+                     " etag TEXT NOT NULL DEFAULT '', last_modified TEXT NOT NULL DEFAULT '', last_fetch INTEGER NOT NULL DEFAULT 0,"
+                     " next_fetch INTEGER NOT NULL DEFAULT 0, fail_count INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '')"));
+      QVERIFY(q.exec("CREATE TABLE items (id INTEGER PRIMARY KEY, feed_id INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,"
+                     " dedupe_key TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '',"
+                     " content TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT '',"
+                     " domain TEXT NOT NULL DEFAULT '', published_at INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL DEFAULT 0,"
+                     " is_read INTEGER NOT NULL DEFAULT 0, is_starred INTEGER NOT NULL DEFAULT 0, force_shown INTEGER NOT NULL DEFAULT 0,"
+                     " UNIQUE(feed_id, dedupe_key))"));
+      QVERIFY(q.exec("CREATE TABLE item_hidden (item_id INTEGER NOT NULL, rule_id INTEGER NOT NULL, PRIMARY KEY (item_id, rule_id))"));
+      QVERIFY(q.exec("CREATE TABLE rules (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, pattern TEXT NOT NULL, fields TEXT NOT NULL DEFAULT 'title,summary,author', enabled INTEGER NOT NULL DEFAULT 1, preset INTEGER NOT NULL DEFAULT 0, UNIQUE(kind, pattern))"));
+      QVERIFY(q.exec("CREATE TABLE schema_version (version INTEGER NOT NULL)"));
+      QVERIFY(q.exec("INSERT INTO schema_version (version) VALUES (1)"));
+      QVERIFY(q.exec("INSERT INTO feeds (id, url, title) VALUES (1, 'https://example.com/feed.xml', 'Example Feed')"));
+      QVERIFY(q.exec("INSERT INTO items (feed_id, dedupe_key, title, is_starred) VALUES (1, 'a', 'Kept item', 1)"));
+      QVERIFY(q.exec("INSERT INTO items (feed_id, dedupe_key, title, is_starred) VALUES (1, 'b', 'Other item', 0)"));
+      db.close();
+    }
+    QSqlDatabase::removeDatabase("v1");
+    {
+      Store s;
+      QString err;
+      QVERIFY2(s.open(path, &err), qPrintable(err));
+      QCOMPARE(s.schemaVersion(), 2);
+      QCOMPARE(latestSchemaVersion(), 2);
+      QCOMPARE(s.feeds().size(), 1);
+      QCOMPARE(s.items(ItemFilter::All).size(), 2);
+      QCOMPARE(s.favoriteCount(), 1);
+      const qint64 id = s.items(ItemFilter::Favorites).first().id;
+      QVERIFY(s.setStarred(id, false));
+      QVERIFY(s.setStarred(id, true));
+    }
+    QVERIFY(QFile::exists(path + ".pre-schema-1.bak"));
+  }
+
   void sanitizer() {
     int blocked = 0;
     const QString out = html::sanitize(

@@ -29,7 +29,8 @@ QString renderBody(const QString &body, int *blockedImages = nullptr);
 // Header above the article: title, feed, author, date, and an
 // "Open original" link when the item has an http(s) URL.
 QString renderHeader(const QString &title, const QString &feedTitle, const QString &author, const QString &when,
-                     const QString &link, const QPalette &palette);
+                     const QString &link, const QPalette &palette,
+                     bool starred = false);
 
 // Document style sheet for the reader, with link colors chosen for the
 // palette (dark or light).

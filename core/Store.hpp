@@ -67,7 +67,7 @@ struct Rule {
   bool preset = false;
 };
 
-enum class ItemFilter { All, Unread, Hidden };
+enum class ItemFilter { All, Unread, Hidden, Favorites };
 
 class Store {
 public:
@@ -102,6 +102,8 @@ public:
   QList<Item> items(ItemFilter filter, qint64 feedId = 0, const QString &folder = QString()) const;
   bool item(qint64 id, Item *out) const;
   bool setRead(qint64 id, bool read);
+  bool setStarred(qint64 id, bool starred);
+  int favoriteCount() const;
   int markAllRead(qint64 feedId = 0, const QString &folder = QString());
   bool setForceShown(qint64 id, bool shown);
   int unreadCount(qint64 feedId = 0, const QString &folder = QString()) const;

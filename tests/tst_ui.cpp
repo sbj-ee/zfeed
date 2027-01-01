@@ -1,4 +1,5 @@
 #include "MainWindow.hpp"
+#include "ReadStateDelegate.hpp"
 #include "MockServer.hpp"
 #include "SafeHtmlView.hpp"
 #include "Synthetic.hpp"
@@ -77,6 +78,99 @@ private slots:
 
     w.markAllRead();
     QCOMPARE(s.unreadCount(), 0);
+  }
+
+
+  void favoriteTogglesAndListing() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("zfeed.db");
+    Store s;
+    QVERIFY(s.open(path));
+    populateSynthetic(s);
+    MainWindow w(&s);
+    w.resize(1100, 700);
+    w.show();
+    auto *tree = w.findChild<QTreeWidget *>("feedTree");
+    auto *list = w.findChild<QListWidget *>("itemList");
+    auto *reader = w.findChild<SafeHtmlView *>("reader");
+    auto *fav = w.findChild<QAction *>("favorite");
+    QVERIFY(tree && list && reader && fav);
+    QVERIFY(fav->isCheckable());
+    QCOMPARE(fav->shortcut(), QKeySequence(Qt::Key_S));
+    QCOMPARE(fav->shortcut().toString(QKeySequence::NativeText), QStringLiteral("S"));
+    QCOMPARE(tree->topLevelItem(0)->text(0).startsWith("All Items"), true);
+    QCOMPARE(tree->topLevelItem(1)->text(0), QStringLiteral("Favorites (0)"));
+
+    auto findRow = [&](const QString &prefix) -> QListWidgetItem * {
+      for (int i = 0; i < list->count(); ++i)
+        if (list->item(i)->text().startsWith(prefix))
+          return list->item(i);
+      return nullptr;
+    };
+    auto starred = [&](const QString &title) {
+      for (const Item &it : s.items(ItemFilter::All))
+        if (it.title == title)
+          return it.starred;
+      for (const Item &it : s.items(ItemFilter::Hidden))
+        if (it.title == title)
+          return it.starred;
+      return false;
+    };
+
+    QListWidgetItem *bgp = findRow("Debugging a BGP");
+    QVERIFY(bgp);
+    list->setCurrentItem(bgp);
+    QTRY_VERIFY(reader->toPlainText().contains(QStringLiteral("\u2606")));
+    w.activateWindow();
+    list->setFocus();
+    QVERIFY(QTest::qWaitForWindowActive(&w));
+    QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : list, Qt::Key_S);
+    QTRY_VERIFY(starred("Debugging a BGP route leak"));
+    QVERIFY(fav->isChecked());
+    QTRY_VERIFY(reader->toPlainText().contains(QStringLiteral("\u2605")));
+    QCOMPARE(tree->topLevelItem(1)->text(0), QStringLiteral("Favorites (1)"));
+
+    QListWidgetItem *fs = findRow("New filesystem");
+    QVERIFY(fs);
+    list->setCurrentItem(fs);
+    QTRY_COMPARE(w.findChild<QAction *>("favorite")->isChecked(), false);
+    fav->trigger();
+    QTRY_VERIFY(starred("New filesystem changes in this release"));
+    QCOMPARE(tree->topLevelItem(1)->text(0), QStringLiteral("Favorites (2)"));
+
+    QListWidgetItem *bench = findRow("Building a low-noise");
+    QVERIFY(bench);
+    list->setCurrentItem(bench);
+    QApplication::processEvents();
+    const QRect vr = list->visualItemRect(bench);
+    auto *delegate = dynamic_cast<ItemListDelegate *>(list->itemDelegate());
+    QVERIFY(delegate);
+    const QPoint star = ItemListDelegate::starRect(vr).center();
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, star);
+    QTRY_VERIFY(starred("Building a low-noise bench supply"));
+    QCOMPARE(tree->topLevelItem(1)->text(0), QStringLiteral("Favorites (3)"));
+
+    // Header star toggles the open item and stays in sync with the list.
+    QTRY_VERIFY(reader->toPlainText().contains(QStringLiteral("\u2605")));
+    QVERIFY(QMetaObject::invokeMethod(reader, "linkActivated", Q_ARG(QUrl, QUrl("zfeed:favorite"))));
+    QTRY_VERIFY(!starred("Building a low-noise bench supply"));
+    QCOMPARE(tree->topLevelItem(1)->text(0), QStringLiteral("Favorites (2)"));
+    QVERIFY(QMetaObject::invokeMethod(reader, "linkActivated", Q_ARG(QUrl, QUrl("zfeed:favorite"))));
+    QTRY_VERIFY(starred("Building a low-noise bench supply"));
+
+    tree->setCurrentItem(tree->topLevelItem(1));
+    QTRY_COMPARE(list->count(), 3);
+    QStringList titles;
+    for (int i = 0; i < list->count(); ++i)
+      titles << list->item(i)->text();
+    QVERIFY(titles.join('\n').contains("Debugging a BGP"));
+    QVERIFY(titles.join('\n').contains("New filesystem"));
+    QVERIFY(titles.join('\n').contains("Building a low-noise"));
+
+    w.markAllRead();
+    QCOMPARE(s.favoriteCount(), 3);
+    tree->setCurrentItem(tree->topLevelItem(1));
+    QTRY_COMPARE(list->count(), 3);
   }
 
   void hiddenPeek() {

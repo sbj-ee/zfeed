@@ -2,7 +2,7 @@
 
 <h1 align="center">zfeed</h1>
 
-**0.1.3**
+**0.1.4**
 
 zfeed is a local RSS and Atom reader for Linux. Subscriptions, articles, and read state stay on your computer in a SQLite database. There is no account, cloud service, or telemetry.
 
@@ -14,21 +14,22 @@ zfeed is a local RSS and Atom reader for Linux. Subscriptions, articles, and rea
 - Refresh manually or automatically. Feeds refresh every 60 minutes by default, and each feed can have its own interval (15 minutes minimum).
 - Read articles in a three-pane window. The reader does not run JavaScript, load remote images, or open local files.
 - Keep track of read and unread articles.
+- Mark articles as favorites with the S key, **Item > Favorite**, or the star on a list row or in the article header. **Favorites (n)**, under All Items, lists favorites from every feed. Favorites are not removed by retention, and removing a feed keeps its favorites.
 - Mute case-insensitive whole-word keywords and phrases across all feeds.
 - **Domain blocking and an optional news preset are included in v0.1.** Blocking a domain also blocks its subdomains. The preset is off unless you choose it.
 - Check for signed updates from **Help > Check for Updates…**.
 
 ## Install
 
-Download `zfeed_0.1.3_amd64.deb` for Ubuntu 24.04 amd64 from [GitHub Releases](https://github.com/sbj-ee/zfeed/releases). To verify it, also download `SHA256SUMS` and `SHA256SUMS.minisig`, then run:
+Download `zfeed_0.1.4_amd64.deb` for Ubuntu 24.04 amd64 from [GitHub Releases](https://github.com/sbj-ee/zfeed/releases). To verify it, also download `SHA256SUMS` and `SHA256SUMS.minisig`, then run:
 
 ```sh
 minisign -V -p packaging/minisign.pub -m SHA256SUMS
 sha256sum -c SHA256SUMS
-sudo apt install ./zfeed_0.1.3_amd64.deb
+sudo apt install ./zfeed_0.1.4_amd64.deb
 ```
 
-The signature's trusted comment must be `zfeed v0.1.3 SHA256SUMS`. zfeed's minisign key ID is `D940E4A5EFD0515F`.
+The signature's trusted comment must be `zfeed v0.1.4 SHA256SUMS`. zfeed's minisign key ID is `D940E4A5EFD0515F`.
 
 ## Use
 
@@ -54,7 +55,7 @@ The status bar shows how many articles are hidden by rules. Click it to see thos
 
 ### Storage
 
-Data is stored in `~/.local/share/zfeed/zfeed.db` (or under `XDG_DATA_HOME`). Read and hidden articles are deleted after 90 days, and unread articles after 180 days. You can use a different database with `zfeed --database /path/to/zfeed.db`.
+Data is stored in `~/.local/share/zfeed/zfeed.db` (or under `XDG_DATA_HOME`). Read and hidden articles are deleted after 90 days, and unread articles after 180 days. Favorites are never deleted by this cleanup. You can use a different database with `zfeed --database /path/to/zfeed.db`.
 
 ## Build
 

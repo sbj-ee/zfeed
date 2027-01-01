@@ -2,6 +2,15 @@
 
 All notable changes to zfeed are documented here.
 
+## [0.1.4] — 2027-01-01
+
+### Added
+
+- Favorites. Press S, choose **Item > Favorite**, or click the star on a list row or in the article header to mark an item as a favorite. A favorite shows a gold star; other items show a subtle outline star.
+- **Favorites (n)** appears under All Items in the left pane and lists favorited items from every feed.
+- Favorites are kept when items are marked read, including **Mark All as Read**, and they are not removed by retention. Removing a feed keeps its favorited items, which stay under Favorites. Adding that feed again restores it with those favorites.
+- Mute and block rules still apply to favorites. A favorited item that a rule hides stays a favorite, but it is hidden from Favorites and is not included in the Favorites count until it is shown again.
+
 ## [0.1.3] — 2027-01-01
 
 ### Fixed

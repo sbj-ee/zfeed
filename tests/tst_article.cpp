@@ -236,6 +236,79 @@ private slots:
     QVERIFY(plain2.toPlainText().contains(QStringLiteral("<notatag> stays")));
   }
 
+
+  void favoriteStarColors() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    const qint64 feed = s.addFeed("https://example.com/feed.xml", "Example");
+    ParsedItem a;
+    a.guid = "1";
+    a.title = "Starred row";
+    a.content = "<p>Body</p>";
+    s.storeItems(feed, {a}, QDateTime::currentSecsSinceEpoch());
+    MainWindow w(&s);
+    w.show();
+    auto *list = w.findChild<QListWidget *>("itemList");
+    QVERIFY(list && list->count() == 1);
+    auto *delegate = dynamic_cast<ItemListDelegate *>(list->itemDelegate());
+    QVERIFY(delegate);
+    QListWidgetItem *row = list->item(0);
+    QVERIFY(row->data(StarredRole).isValid());
+
+    auto render = [&](bool starred, bool selected) {
+      row->setData(StarredRole, starred);
+      QStyleOptionViewItem opt;
+      opt.initFrom(list);
+      opt.palette = darkPalette();
+      opt.rect = QRect(0, 0, 300, 44);
+      opt.state = QStyle::State_Enabled | (selected ? QStyle::State_Selected : QStyle::State_None);
+      opt.widget = list;
+      QImage img(opt.rect.size(), QImage::Format_ARGB32);
+      img.fill(opt.palette.color(QPalette::Base));
+      QPainter p(&img);
+      delegate->paint(&p, opt, list->indexFromItem(row));
+      p.end();
+      return img;
+    };
+    auto lum = [](const QColor &c) {
+      auto lin = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+      return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    auto ratio = [&](const QColor &ca, const QColor &cb) {
+      const double l1 = lum(ca);
+      const double l2 = lum(cb);
+      return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+    };
+    const QPalette pal = darkPalette();
+    const QColor base = pal.color(QPalette::Base);
+    const QColor accent = pal.color(QPalette::Highlight);
+    const QRect starArea = ItemListDelegate::starRect(QRect(0, 0, 300, 44));
+
+    for (bool starred : {false, true}) {
+      for (bool selected : {false, true}) {
+        const QImage img = render(starred, selected);
+        const QColor bg = selected ? accent : base;
+        const QColor want = starred ? starFillColor(pal, selected) : starOutlineColor(pal, selected);
+        int hits = 0;
+        for (int y = starArea.top(); y <= starArea.bottom(); ++y)
+          for (int x = starArea.left(); x <= starArea.right(); ++x) {
+            const QColor px(img.pixel(x, y));
+            if (std::abs(px.red() - want.red()) <= 12 && std::abs(px.green() - want.green()) <= 12 &&
+                std::abs(px.blue() - want.blue()) <= 12)
+              ++hits;
+          }
+        QVERIFY2(hits > 4, qPrintable(QStringLiteral("star pixels %1 starred=%2 selected=%3 color=%4")
+                                          .arg(hits).arg(starred).arg(selected).arg(want.name())));
+        const double c = ratio(want, bg);
+        QVERIFY2(c >= 2.0, qPrintable(QStringLiteral("star contrast %1 for %2 on %3").arg(c).arg(want.name(), bg.name())));
+        if (starred && !selected)
+          QCOMPARE(want, QColor(0xf2, 0xb6, 0x1e));
+      }
+    }
+    QVERIFY(ratio(starFillColor(pal, true), accent) >= 2.0);
+  }
+
   void readUnreadColors() {
     QTemporaryDir dir;
     Store s;
@@ -311,7 +384,7 @@ private slots:
       return n;
     };
     const QRect dotArea(0, 0, 14, 44);
-    const QRect textArea(14, 0, 286, 44);
+    const QRect textArea(14, 0, 286 - ItemListDelegate::kStarArea, 44); // exclude the star column
     const QColor accent = darkPalette().color(QPalette::Highlight);
 
     const QImage unreadImg = render(unread, false);
@@ -328,7 +401,7 @@ private slots:
       int highlight = 0;
       QHash<QRgb, int> textColors;
       for (int y = 0; y < sel.height(); ++y)
-        for (int x = textArea.left(); x < sel.width(); ++x) {
+        for (int x = textArea.left(); x < textArea.right(); ++x) {
           const QColor c(sel.pixel(x, y));
           if (c == accent)
             ++highlight;
