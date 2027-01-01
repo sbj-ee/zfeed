@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>NANOG</title><link>https://lists.nanog.org/</link><description>NANOG mailing list</description><item><title>Weekly Global IPv4 Routing Table Report</title><link>https://lists.nanog.org/archives/message/EXAMPLE1</link><description>This is an automated weekly mailing describing the state of the Global
+IPv4 Routing Table as seen from APNIC's router in Japan.
+
+The posting is sent to APOPS, NANOG, AfNOG, SANOG, PacNOG, SAFNOG
+UKNOF, TZNOG, MENOG, BJNOG, SDNOG, CMNOG, LACNOG and the RIPE Routing WG.
+
+Daily listings are sent to bgp-stats＠lists.apnic.net.
+
+For historical data, please see https://thyme.apnic.net.
+
+If you have any comments please contact Philip Smith &lt;pfsinoz＠gmail.com&gt;.
+
+IPv4 Routing Table Report   04:00 +10GMT Sat 02 Jan, 2027
+
+  IPv4 BGP Table (Global) as seen at Japan.
+
+Report Website:     https://thyme.apnic.net
+Detailed Analysis:  https://thyme.apnic.net/current/
+
+Analysis Summary
+----------------
+
+BGP routing table entries examined:                             1091213
+    Prefixes after maximum aggregation (per Origin AS):          421565
+    Deaggregation factor:                                          2.59
+    Unique aggregates announced (without unneeded subnets):      548277
+    Number of IPv4 prefixes with a valid ROA:                    778719
+    Number of IPv4 prefixes with an invalid ROA:                   1714
+    Number of IPv4 prefixes with no ROA:                         310780
+Total ASes present in the Internet Routing Table:                 80144
+    Prefixes per ASN:                                             13.62
+Origin-only ASes present in the Internet Routing Table:           68792
+Origin ASes announcing only one prefix:                           28155
+Transit ASes present in the Internet Routing Table:               11352
+Transit-only ASes present in the Internet Routing Table:            621
+Average AS path length visible in the Internet Routing Table:       4.7
+    Max AS path length visible:                                      61
+    Max AS path prepend of ASN (140446)                              50
+Prefixes from unregistered ASNs in the Routing Table:              1145
+    Number of instances of unregistered ASNs:                      1161
+Number of 32-bit ASNs allocated by the RIRs:                      52580
+Number of 32-bit ASNs visible in the Routing Table:               42728
+Prefixes from 32-bit ASNs in the Routing Table:                  250270
+Number of bogon 32-bit ASNs visible in the Routing Table:            57
+Special use prefixes present in the Routing Table:                    1
+Prefixes being announced from unallocated address space:            500
+Number of addresses announced to Internet:                   3130185984
+    Equivalent to 186 /8s, 146 /16s and 217 /24s
+    Percentage of available address space announced:               84.5
+    Percentage of allocated address space announced:               84.5
+    Percentage of available address space allocated:              100.0
+    Percentage of address space in use by end-sites:               99.6
+Total number of prefixes smaller than registry allocations:      361372
+
+    Equivalent to 44 /8s, 215 /16s and 7 /24s
+APNIC AS Blocks        4608-4864, 7467-7722, 9216-10239, 17408-18431
+(pre-ERX allocations)  23552-24575, 37888-38911, 45056-46079, 55296-56319,
+                       58368-59391, 63488-64098, 64297-64395, 131072-155961
+APNIC Address Blocks     1/8,  14/8,  27/8,  36/8,  39/8,  42/8,  43/8,
+                        49/8,  58/8,  59/8,  60/8,  61/8, 101/8, 103/8,
+                       106/8, 110/8, 111/8, 112/8, 113/8, 114/8, 115/8,
+                       116/8, 117/8, 118/8, 119/8, 120/8, 121/8, 122/8,
+                       123/8, 124/8, 125/8, 126/8, 133/8, 150/8, 153/8,
+                       163/8, 171/8, 175/8, 180/8, 182/8, 183/8, 202/8,
+                       203/8, 210/8, 211/8, 218/8, 219/8, 220/8, 221/8,
+                       222/8, 223/8,
+
+[...]
+
+  60:1199     61:3289     62:3219     63:1616     64:6389     65:2142   
+  66:5472     67:3077     68:1259     69:3968     70:1067     71:600    
+  72:3342     74:3106     75:1692     76:614      77:3023     78:2237   
+  79:2291     80:2512     81:2353     82:4404     83:1633     84:2205   
+  85:4066     86:1146     87:3050     88:1357     89:5007     90:762    
+  91:8701     92:2762     93:3078     94:4862     95:4778     96:1460   
+  97:302      98:903      99:1013    100:128     101:1403    102:4863   
+ 103:32363   104:5956    105:967     106:976     107:2910    108:1458   
+ 109:4199    110:2209    111:4401    112:3006    113:2035    114:2700   
+ 115:2302    116:2130    117:4077    118:2970    119:2145    120:2987   
+ 121:2161    122:3072    123:2284    124:1820    125:3038    126:205    
+ 128:1588    129:1052    130:1822    131:2647    132:891     133:500    
+ 134:1925    135:724     136:1666    137:1462    138:3387    139:1698   
+ 140:1952    141:2147    142:2798    143:2310    144:1982    145:754    
+ 146:2331    147:2450    148:2948    149:3692    150:1482    151:3081   
+ 152:2647    153:2273    154:7919    155:2340    156:4002    157:2448   
+ 158:1663    159:3068    160:4259    161:2133    162:4324    163:2924   
+ 164:2511    165:2497    166:1267    167:2452    168:4277    169:1055   
+ 170:5646    171:1145    172:4909    173:3557    174:834     175:1445   
+ 176:4186    177:6646    178:4874    179:3424    180:3521    181:4872   
+ 182:4216    183:2920    184:2195    185:22187   186:6631    187:6773   
+ 188:5051    189:5112    190:10132   191:2406    192:12318   193:9701   
+ 194:8079    195:6071    196:3513    197:3470    198:6709    199:6185   
+ 200:8482    201:7048    202:10853   203:10553   204:4835    205:3687   
+ 206:4504    207:3786    208:4372    209:5468    210:4914    211:2855   
+ 212:5414    213:4127    214:1040    215:63      216:7272    217:4151   
+ 218:2020    219:568     220:2260    221:1568    222:1200    223:3782   
+
+
+End of report
+</description><pubDate>Fri, 01 Jan 2027 18:04:16 +0000</pubDate></item></channel></rss>

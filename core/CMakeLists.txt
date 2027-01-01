@@ -8,6 +8,8 @@ add_library(zfeed_core STATIC
   FeedParser.cpp
   FeedParser.hpp
   HtmlSanitizer.cpp
+  ArticleHtml.cpp
+  ArticleHtml.hpp
   HtmlSanitizer.hpp
   Fetcher.cpp
   Fetcher.hpp

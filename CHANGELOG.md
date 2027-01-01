@@ -2,6 +2,19 @@
 
 All notable changes to zfeed are documented here.
 
+## [0.1.3] — 2027-01-01
+
+### Fixed
+
+- Plain-text articles, such as mailing-list posts, keep their line breaks and spacing instead of collapsing into one paragraph. Text laid out in columns is shown in a monospace font so the columns stay aligned.
+
+### Added
+
+- Bare URLs and email addresses in articles are clickable. They open in the system browser or mail client.
+- An "Open original" link next to the article title opens the item's page in the browser.
+- Article styling: a readable maximum line width, more line spacing, and link colors that stay readable in dark and light themes.
+- Read and unread articles are easier to tell apart. Unread articles have bright, bold titles and a small accent dot; read articles are dimmed gray. In the feed list, unread counts use the accent color, and feeds with nothing unread are dimmed.
+
 ## [0.1.2] — 2027-01-01
 
 ### Fixed

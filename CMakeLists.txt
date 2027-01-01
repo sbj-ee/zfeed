@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # Single source of truth for the version: bump ONLY the VERSION here.
 # configure_file() turns it into generated/version.hpp (window title, --version).
 # The top-level VERSION file must match; scripts/check-version.sh enforces it.
-project(zfeed VERSION 0.1.2 LANGUAGES CXX)
+project(zfeed VERSION 0.1.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

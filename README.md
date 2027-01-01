@@ -2,7 +2,7 @@
 
 <h1 align="center">zfeed</h1>
 
-**0.1.2**
+**0.1.3**
 
 zfeed is a local RSS and Atom reader for Linux. Subscriptions, articles, and read state stay on your computer in a SQLite database. There is no account, cloud service, or telemetry.
 
@@ -20,15 +20,15 @@ zfeed is a local RSS and Atom reader for Linux. Subscriptions, articles, and rea
 
 ## Install
 
-Download `zfeed_0.1.2_amd64.deb` for Ubuntu 24.04 amd64 from [GitHub Releases](https://github.com/sbj-ee/zfeed/releases). To verify it, also download `SHA256SUMS` and `SHA256SUMS.minisig`, then run:
+Download `zfeed_0.1.3_amd64.deb` for Ubuntu 24.04 amd64 from [GitHub Releases](https://github.com/sbj-ee/zfeed/releases). To verify it, also download `SHA256SUMS` and `SHA256SUMS.minisig`, then run:
 
 ```sh
 minisign -V -p packaging/minisign.pub -m SHA256SUMS
 sha256sum -c SHA256SUMS
-sudo apt install ./zfeed_0.1.2_amd64.deb
+sudo apt install ./zfeed_0.1.3_amd64.deb
 ```
 
-The signature's trusted comment must be `zfeed v0.1.2 SHA256SUMS`. zfeed's minisign key ID is `D940E4A5EFD0515F`.
+The signature's trusted comment must be `zfeed v0.1.3 SHA256SUMS`. zfeed's minisign key ID is `D940E4A5EFD0515F`.
 
 ## Use
 
