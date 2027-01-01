@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=zfeed
+GenericName=Feed Reader
+Comment=Local RSS and Atom feed reader
+Exec=zfeed
+Icon=zfeed
+Terminal=false
+Categories=Network;News;
+StartupWMClass=zfeed

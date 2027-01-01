@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>zfeed</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16262b"/>
+      <stop offset="1" stop-color="#0a1214"/>
+    </linearGradient>
+    <linearGradient id="z" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7cf29a"/>
+      <stop offset="1" stop-color="#1fa84f"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="96" fill="url(#bg)"/>
+  <rect x="8" y="8" width="496" height="496" rx="90" fill="none" stroke="#5ee07a" stroke-opacity="0.30" stroke-width="4"/>
+  <!-- Zorro Z: three sword slashes with tapered points -->
+  <g fill="url(#z)">
+    <path d="M92 186 L348 124 L404 112 L356 164 Z"/>
+    <path d="M396 122 L276 290 L112 408 L232 246 Z"/>
+    <path d="M104 410 L160 374 L438 344 L384 396 Z"/>
+  </g>
+  <!-- Feed arcs -->
+  <g fill="none" stroke="url(#z)" stroke-width="24" stroke-linecap="round">
+    <path d="M412 292 A 40 40 0 0 0 372 252"/>
+    <path d="M452 292 A 80 80 0 0 0 372 212" stroke-opacity="0.85"/>
+  </g>
+  <circle cx="372" cy="292" r="14" fill="url(#z)"/>
+</svg>

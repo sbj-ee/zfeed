@@ -1,0 +1,21 @@
+# Generate the installed launcher. User-local bin directories are not always
+# on a desktop session's PATH, so a non-system install uses an absolute path.
+file(READ "@CMAKE_SOURCE_DIR@/packaging/zfeed.desktop" _zfeed_desktop)
+if(NOT CMAKE_INSTALL_PREFIX MATCHES "^/usr(/|$)")
+  set(_zfeed_exe "${CMAKE_INSTALL_PREFIX}/@CMAKE_INSTALL_BINDIR@/zfeed")
+  if(IS_ABSOLUTE "@CMAKE_INSTALL_BINDIR@")
+    set(_zfeed_exe "@CMAKE_INSTALL_BINDIR@/zfeed")
+  endif()
+  # Percent signs are field codes in desktop Exec entries.
+  string(REPLACE "%" "%%" _zfeed_exe "${_zfeed_exe}")
+  string(REPLACE "Exec=zfeed" "Exec=\"${_zfeed_exe}\"" _zfeed_desktop "${_zfeed_desktop}")
+endif()
+set(_zfeed_dest "@CMAKE_INSTALL_DATADIR@/applications")
+if(NOT IS_ABSOLUTE "@CMAKE_INSTALL_DATADIR@")
+  set(_zfeed_dest "${CMAKE_INSTALL_PREFIX}/${_zfeed_dest}")
+endif()
+set(_zfeed_file "$ENV{DESTDIR}${_zfeed_dest}/zfeed.desktop")
+file(MAKE_DIRECTORY "$ENV{DESTDIR}${_zfeed_dest}")
+file(WRITE "${_zfeed_file}" "${_zfeed_desktop}")
+file(CHMOD "${_zfeed_file}"
+     PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)

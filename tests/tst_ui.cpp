@@ -1,0 +1,206 @@
+#include "MainWindow.hpp"
+#include "MockServer.hpp"
+#include "SafeHtmlView.hpp"
+#include "Synthetic.hpp"
+
+#include <QAction>
+#include <QApplication>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QFile>
+#include <QIcon>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QTreeWidget>
+#include <QtTest>
+
+using namespace zfeed;
+
+class UrlHandler : public QObject {
+  Q_OBJECT
+public:
+  QList<QUrl> opened;
+public slots:
+  void open(const QUrl &u) { opened << u; }
+};
+
+class TstUi : public QObject {
+  Q_OBJECT
+private slots:
+  void initTestCase() { qputenv("ZFEED_NO_STARTUP_NETWORK", "1"); }
+
+  void panesAndReadState() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    populateSynthetic(s);
+    MainWindow w(&s);
+    w.show();
+    auto *tree = w.findChild<QTreeWidget *>("feedTree");
+    auto *list = w.findChild<QListWidget *>("itemList");
+    auto *reader = w.findChild<SafeHtmlView *>("reader");
+    QVERIFY(tree && list && reader);
+    QVERIFY(w.windowTitle().contains(QStringLiteral(ZFEED_TEST_VERSION)));
+    QCOMPARE(list->count(), 7);
+    QVERIFY(w.hiddenCounterText().contains("2 hidden by rules"));
+
+    QListWidgetItem *row = nullptr;
+    for (int i = 0; i < list->count(); ++i)
+      if (list->item(i)->text().startsWith("Debugging a BGP"))
+        row = list->item(i);
+    QVERIFY(row);
+    QVERIFY(row->font().bold());
+    const int before = s.unreadCount();
+    list->setCurrentItem(row);
+    row->setSelected(true);
+    QTRY_VERIFY(reader->toPlainText().contains("unexpected route"));
+    QCOMPARE(s.unreadCount(), before - 1);
+
+    UrlHandler handler;
+    QDesktopServices::setUrlHandler("https", &handler, "open");
+    w.openCurrentInBrowser();
+    QCOMPARE(handler.opened.size(), 1);
+    QCOMPARE(handler.opened.first(), QUrl("https://example.com/posts/1"));
+    QDesktopServices::unsetUrlHandler("https");
+
+    w.markAllRead();
+    QCOMPARE(s.unreadCount(), 0);
+  }
+
+  void hiddenPeek() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    populateSynthetic(s);
+    MainWindow w(&s);
+    w.show();
+    int seen = 0;
+    QString text;
+    QTimer::singleShot(50, &w, [&] {
+      auto *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+      if (!d)
+        return;
+      auto *list = d->findChild<QListWidget *>("hiddenList");
+      if (list) {
+        seen = list->count();
+        for (int i = 0; i < list->count(); ++i)
+          text += list->item(i)->text();
+        list->setCurrentRow(0);
+        d->findChild<QPushButton *>("showHiddenItem")->click();
+      }
+      d->accept();
+    });
+    w.showHiddenDialog();
+    QCOMPARE(seen, 2);
+    QVERIFY(text.contains("giveaway"));
+    QVERIFY(text.contains("political season"));
+    QCOMPARE(w.hiddenCount(), 1);
+  }
+
+  void rulesDialogAddsMute() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    populateSynthetic(s);
+    MainWindow w(&s);
+    QTimer::singleShot(50, &w, [&] {
+      auto *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+      if (!d)
+        return;
+      d->findChild<QLineEdit *>("rulePattern")->setText("latency");
+      d->findChild<QPushButton *>("addMute")->click();
+      d->accept();
+    });
+    w.showRulesDialog();
+    QCOMPARE(w.hiddenCount(), 3);
+  }
+
+  void firstRunPreset_data() {
+    QTest::addColumn<bool>("accept");
+    QTest::newRow("decline") << false;
+    QTest::newRow("accept") << true;
+  }
+  void firstRunPreset() {
+    QFETCH(bool, accept);
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    populateSynthetic(s);
+    MainWindow w(&s);
+    for (const Rule &r : s.rules())
+      QVERIFY(r.kind != "domain");
+    QString prompt;
+    QTimer::singleShot(50, &w, [&] {
+      auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+      if (!box)
+        return;
+      prompt = box->text() + box->informativeText();
+      for (QAbstractButton *b : box->buttons()) {
+        if (b->text() == (accept ? "Add Preset" : "Not Now"))
+          b->click();
+      }
+    });
+    w.showFirstRunPromptIfNeeded();
+    QVERIFY(!prompt.isEmpty());
+    QVERIFY(!prompt.contains("v0.2"));
+    QCOMPARE(s.setting("news_preset"), accept ? QStringLiteral("on") : QStringLiteral("off"));
+    QCOMPARE(w.hiddenCount(), accept ? 3 : 2);
+    // Shown only once.
+    w.showFirstRunPromptIfNeeded();
+  }
+
+  void addAndImport() {
+    QTemporaryDir dir;
+    MockServer server;
+    QVERIFY(server.start());
+    MockServer::Response r;
+    r.body = "<rss><channel><title>Mock</title><item><title>Fetched</title><guid>1</guid></item></channel></rss>";
+    server.routes.insert("/a", r);
+    server.routes.insert("/b", r);
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    MainWindow w(&s);
+    QString err;
+    QVERIFY(w.addFeedUrl(server.url("/a"), &err));
+    QVERIFY(!w.addFeedUrl(server.url("/a"), &err));
+    QVERIFY(!w.addFeedUrl("file:///tmp/feed.xml", &err));
+    QTRY_COMPARE_WITH_TIMEOUT(s.items(ItemFilter::All).size(), 1, 5000);
+
+    QFile f(dir.filePath("subs.opml"));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QStringLiteral("<opml version=\"2.0\"><body><outline text=\"Group\">"
+                           "<outline text=\"A\" xmlUrl=\"%1\"/><outline text=\"B\" xmlUrl=\"%2\"/>"
+                           "<outline text=\"C\" xmlUrl=\"ftp://example.com/c\"/></outline></body></opml>")
+                .arg(server.url("/a"), server.url("/b"))
+                .toUtf8());
+    f.close();
+    QTRY_VERIFY(!w.fetcher()->isBusy());
+    QCOMPARE(w.importOpmlFile(f.fileName(), &err), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(s.items(ItemFilter::All).size(), 2, 5000);
+    Feed b;
+    QVERIFY(s.feed(s.feedIdForUrl(server.url("/b")), &b));
+    QCOMPARE(b.folder, QStringLiteral("Group"));
+  }
+
+  void readerBlocksResources() {
+    SafeHtmlView view;
+    MockServer server;
+    QVERIFY(server.start());
+    view.showHtml(QStringLiteral("<p>Visible</p><script>hiddenScript()</script><img src=\"%1\">")
+                      .arg(server.url("/tracker.png")),
+                  QUrl("https://example.com/"));
+    QVERIFY(view.toPlainText().contains("Visible"));
+    QVERIFY(!view.toPlainText().contains("hiddenScript"));
+    QVERIFY(view.blockedImages() >= 1);
+    view.document()->resource(QTextDocument::ImageResource, QUrl(server.url("/tracker2.png")));
+    QTest::qWait(50);
+    QVERIFY(server.requests.isEmpty());
+  }
+};
+
+QTEST_MAIN(TstUi)
+#include "tst_ui.moc"
