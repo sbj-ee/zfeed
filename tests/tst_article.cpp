@@ -422,6 +422,17 @@ private slots:
     // Selected rows: text is readable on the highlight, for read and unread rows.
     for (QListWidgetItem *item : {read, unread}) {
       const QImage sel = render(item, true);
+      {
+        QStyleOptionViewItem probe;
+        probe.initFrom(list);
+        probe.palette = darkPalette();
+        probe.rect = QRect(0, 0, 300, ItemListDelegate::rowHeight(list->font()));
+        probe.state = QStyle::State_Enabled | QStyle::State_Selected;
+        probe.widget = list;
+        qWarning() << "probe state" << probe.state << "features" << probe.features << "bg" << probe.backgroundBrush
+                   << "hl" << probe.palette.color(QPalette::Highlight) << "row" << list->indexFromItem(item).row()
+                   << "selected" << item->isSelected() << "dpr" << sel.devicePixelRatio();
+      }
       int highlight = 0;
       QHash<QRgb, int> textColors;
       for (int y = 0; y < sel.height() - 1; ++y) // skip the divider on the last row
