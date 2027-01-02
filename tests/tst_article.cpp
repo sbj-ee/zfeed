@@ -392,8 +392,8 @@ private slots:
           best = std::max(best, QColor(img.pixel(x, y)).lightness());
       return best;
     };
-    const QRect dotArea(0, 0, 14, 44);
-    const QRect textArea(14, 0, 286 - ItemListDelegate::kStarArea, 44); // exclude the star column
+    const QRect dotArea(0, 0, 14, ItemListDelegate::rowHeight(list->font()));
+    const QRect textArea(14, 0, 286 - ItemListDelegate::kStarArea, ItemListDelegate::rowHeight(list->font())); // exclude the star column
     const QColor accent = darkPalette().color(QPalette::Highlight);
 
     const QImage unreadImg = render(unread, false);
@@ -518,12 +518,17 @@ private slots:
     for (int width = fm.horizontalAdvance(full) - 1; width > fm.horizontalAdvance(date) + 12; width -= 7) {
       const QString line = metaLineText(feed, date, fm, width);
       QVERIFY2(line.endsWith(date), qPrintable(QStringLiteral("width %1: '%2'").arg(width).arg(line)));
-      QVERIFY2(line.contains(QChar(0x2026)), qPrintable(QStringLiteral("width %1: '%2'").arg(width).arg(line)));
+      // Normally the elided feed name (with an ellipsis) is kept; when not even
+      // an ellipsis fits next to the date, only the date is shown.
+      QVERIFY2(line.contains(QChar(0x2026)) || line == date,
+               qPrintable(QStringLiteral("width %1: '%2'").arg(width).arg(line)));
       QVERIFY(fm.horizontalAdvance(line) <= width);
       // Middle elision keeps the start of the feed name until only the
       // ellipsis fits.
-      const QString shownFeed = line.left(line.size() - date.size() - 3);
-      QVERIFY(shownFeed.startsWith(feed.left(1)) || shownFeed.trimmed() == QString(QChar(0x2026)));
+      if (line != date) {
+        const QString shownFeed = line.left(line.size() - date.size() - 3);
+        QVERIFY(shownFeed.startsWith(feed.left(1)) || shownFeed.trimmed() == QString(QChar(0x2026)));
+      }
     }
     // No date: the feed name alone is elided in the middle.
     const QString noDate = metaLineText(feed, QString(), fm, fm.horizontalAdvance(feed) / 2);
