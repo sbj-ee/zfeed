@@ -433,7 +433,11 @@ private slots:
           else
             textColors[c.rgb()]++;
         }
-      QVERIFY(highlight > 1000);
+      QVERIFY2(highlight > 1000, qPrintable(QStringLiteral("highlight %1 size %2x%3 center %4 corner %5 accent %6 style %7 alt %8")
+                                               .arg(highlight).arg(sel.width()).arg(sel.height())
+                                               .arg(QColor(sel.pixel(150, sel.height() / 2)).name(), QColor(sel.pixel(150, 1)).name(),
+                                                    accent.name(), list->style()->name())
+                                               .arg(list->alternatingRowColors())));
       QRgb best = 0;
       int bestN = 0;
       for (auto it = textColors.begin(); it != textColors.end(); ++it) {
