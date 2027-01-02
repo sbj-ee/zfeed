@@ -427,7 +427,8 @@ private slots:
       for (int y = 0; y < sel.height() - 1; ++y) // skip the divider on the last row
         for (int x = textArea.left(); x < textArea.right(); ++x) {
           const QColor c(sel.pixel(x, y));
-          if (c == accent)
+          // Styles may shade the selection slightly, so accept near matches.
+          if (qAbs(c.red() - accent.red()) + qAbs(c.green() - accent.green()) + qAbs(c.blue() - accent.blue()) <= 12)
             ++highlight;
           else
             textColors[c.rgb()]++;
