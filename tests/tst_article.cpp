@@ -7,6 +7,8 @@
 
 #include <QFile>
 #include <QHash>
+#include <QSet>
+#include <QFontMetrics>
 #include <functional>
 #include <QImage>
 #include <QListWidget>
@@ -365,7 +367,7 @@ private slots:
       QStyleOptionViewItem opt;
       opt.initFrom(list);
       opt.palette = darkPalette();
-      opt.rect = QRect(0, 0, 300, 44);
+      opt.rect = QRect(0, 0, 300, ItemListDelegate::rowHeight(list->font()));
       opt.state = QStyle::State_Enabled | (selected ? QStyle::State_Selected : QStyle::State_None);
       opt.widget = list;
       QImage img(opt.rect.size(), QImage::Format_ARGB32);
@@ -383,8 +385,15 @@ private slots:
             ++n;
       return n;
     };
-    const QRect dotArea(0, 0, 14, 44);
-    const QRect textArea(14, 0, 286 - ItemListDelegate::kStarArea, 44); // exclude the star column
+    auto brightest = [](const QImage &img, const QRect &area) {
+      int best = 0;
+      for (int y = std::max(0, area.top()); y <= std::min(img.height() - 1, area.bottom()); ++y)
+        for (int x = std::max(0, area.left()); x <= std::min(img.width() - 1, area.right()); ++x)
+          best = std::max(best, QColor(img.pixel(x, y)).lightness());
+      return best;
+    };
+    const QRect dotArea(0, 0, 14, ItemListDelegate::rowHeight(list->font()));
+    const QRect textArea(14, 0, 286 - ItemListDelegate::kStarArea, ItemListDelegate::rowHeight(list->font())); // exclude the star column
     const QColor accent = darkPalette().color(QPalette::Highlight);
 
     const QImage unreadImg = render(unread, false);
@@ -393,17 +402,33 @@ private slots:
     QCOMPARE(countPixels(readImg, accent, dotArea), 0);
     QVERIFY(countPixels(unreadImg, brightTextColor(darkPalette()), textArea) > 10);
     QCOMPARE(countPixels(readImg, brightTextColor(darkPalette()), textArea), 0);
-    QVERIFY(countPixels(readImg, dimColor(darkPalette()), textArea) > 10);
+    // Read titles are light gray: not the bright unread color, and lighter
+    // than the old dim gray. Compare brightness, since glyph pixels are
+    // antialiased and rarely match the pen color exactly.
+    const QRect titleArea(textArea.left(), textArea.top(), textArea.width(), textArea.height() / 2);
+    const QRect metaArea(textArea.left(), textArea.top() + textArea.height() / 2, textArea.width(),
+                         textArea.height() / 2);
+    const int readTitle = brightest(readImg, titleArea);
+    const int unreadTitle = brightest(unreadImg, titleArea);
+    QVERIFY2(readTitle > dimColor(darkPalette()).lightness() + 15,
+             qPrintable(QStringLiteral("read title lightness %1").arg(readTitle)));
+    QVERIFY2(readTitle < unreadTitle - 15,
+             qPrintable(QStringLiteral("read %1 unread %2").arg(readTitle).arg(unreadTitle)));
+    // The meta line is drawn, and it is more muted than the read title.
+    const int readMeta = brightest(readImg, metaArea);
+    QVERIFY2(readMeta > 60, qPrintable(QStringLiteral("meta lightness %1").arg(readMeta)));
+    QVERIFY2(readMeta < readTitle - 15, qPrintable(QStringLiteral("meta %1 title %2").arg(readMeta).arg(readTitle)));
 
     // Selected rows: text is readable on the highlight, for read and unread rows.
     for (QListWidgetItem *item : {read, unread}) {
       const QImage sel = render(item, true);
       int highlight = 0;
       QHash<QRgb, int> textColors;
-      for (int y = 0; y < sel.height(); ++y)
+      for (int y = 0; y < sel.height() - 1; ++y) // skip the divider on the last row
         for (int x = textArea.left(); x < textArea.right(); ++x) {
           const QColor c(sel.pixel(x, y));
-          if (c == accent)
+          // Styles may shade the selection slightly, so accept near matches.
+          if (qAbs(c.red() - accent.red()) + qAbs(c.green() - accent.green()) + qAbs(c.blue() - accent.blue()) <= 12)
             ++highlight;
           else
             textColors[c.rgb()]++;
@@ -411,11 +436,16 @@ private slots:
       QVERIFY(highlight > 1000);
       QRgb best = 0;
       int bestN = 0;
-      for (auto it = textColors.begin(); it != textColors.end(); ++it)
-        if (it.value() > bestN && QColor(it.key()) != darkPalette().color(QPalette::Base)) {
+      for (auto it = textColors.begin(); it != textColors.end(); ++it) {
+        const QColor cand(it.key());
+        // Shades of the highlight itself (selection fill, star outline) are not text.
+        const bool nearHighlight = qAbs(cand.red() - accent.red()) < 40 && cand.green() > cand.red() + 60 &&
+                                   cand.blue() > cand.red() + 60;
+        if (it.value() > bestN && cand != darkPalette().color(QPalette::Base) && !nearHighlight) {
           bestN = it.value();
           best = it.key();
         }
+      }
       QVERIFY(bestN > 10);
       // Contrast ratio against the highlight.
       const QColor fg(best);
@@ -475,6 +505,132 @@ private slots:
     p.end();
     QVERIFY(countPixels(img, accent, img.rect()) > 3);
   }
+  void metaLineElisionKeepsDate() {
+    const QFont meta = ItemListDelegate::metaFont(QFont());
+    const QFontMetrics fm(meta);
+    const QString feed = QStringLiteral("The Aviationist (military aviation)");
+    const QString date = QStringLiteral("2027-01-02 07:13");
+    const QString full = feed + QStringLiteral(" · ") + date;
+
+    // Wide enough: nothing is elided.
+    QCOMPARE(metaLineText(feed, date, fm, fm.horizontalAdvance(full) + 4), full);
+
+    // Too narrow: the feed name is elided in the middle, the date stays whole.
+    for (int width = fm.horizontalAdvance(full) - 1; width > fm.horizontalAdvance(date) + 12; width -= 7) {
+      const QString line = metaLineText(feed, date, fm, width);
+      QVERIFY2(line.endsWith(date), qPrintable(QStringLiteral("width %1: '%2'").arg(width).arg(line)));
+      // Normally the elided feed name (with an ellipsis) is kept; when not even
+      // an ellipsis fits next to the date, only the date is shown.
+      QVERIFY2(line.contains(QChar(0x2026)) || line == date,
+               qPrintable(QStringLiteral("width %1: '%2'").arg(width).arg(line)));
+      QVERIFY(fm.horizontalAdvance(line) <= width);
+      // Middle elision keeps the start of the feed name until only the
+      // ellipsis fits.
+      if (line != date) {
+        const QString shownFeed = line.left(line.size() - date.size() - 3);
+        QVERIFY(shownFeed.startsWith(feed.left(1)) || shownFeed.trimmed() == QString(QChar(0x2026)));
+      }
+    }
+    // No date: the feed name alone is elided in the middle.
+    const QString noDate = metaLineText(feed, QString(), fm, fm.horizontalAdvance(feed) / 2);
+    QVERIFY(noDate.contains(QChar(0x2026)));
+    QVERIFY(noDate.startsWith(feed.left(2)));
+    QVERIFY(noDate.endsWith(feed.right(2)));
+  }
+
+  void metaLineAlwaysPresentAndRowsEqualHeight() {
+    QTemporaryDir dir;
+    Store s;
+    QVERIFY(s.open(dir.filePath("zfeed.db")));
+    const qint64 feed = s.addFeed("https://example.com/feed.xml", "The Aviationist (military aviation)", "");
+    const qint64 unnamed = s.addFeed("https://example.org/unnamed.xml", "", "");
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QList<ParsedItem> items;
+    const QStringList titles = {QStringLiteral("Short"),
+                                QStringLiteral("A very long title that would have wrapped onto a second or third line "
+                                               "in earlier versions of the item list, making row heights uneven"),
+                                QStringLiteral("Medium length title")};
+    for (int i = 0; i < titles.size(); ++i) {
+      ParsedItem p;
+      p.guid = QString::number(i);
+      p.title = titles[i];
+      p.content = "<p>Body</p>";
+      p.published = now - i * 3600;
+      items << p;
+    }
+    s.storeItems(feed, items, now);
+    ParsedItem u;
+    u.guid = "u";
+    u.title = "From a feed without a title";
+    u.content = "<p>Body</p>";
+    s.storeItems(unnamed, {u}, now);
+    for (const Item &it : s.items(ItemFilter::All))
+      if (it.title == "Short")
+        s.setRead(it.id, true);
+
+    MainWindow w(&s);
+    w.resize(1200, 760);
+    w.show();
+    auto *list = w.findChild<QListWidget *>("itemList");
+    QVERIFY(list);
+    auto *delegate = dynamic_cast<ItemListDelegate *>(list->itemDelegate());
+    QVERIFY(delegate);
+    QVERIFY(list->count() >= 4);
+
+    const int expected = ItemListDelegate::rowHeight(list->font());
+    QVERIFY(expected > 0);
+    QSet<int> heights;
+    for (int i = 0; i < list->count(); ++i) {
+      QListWidgetItem *row = list->item(i);
+      const QModelIndex idx = list->indexFromItem(row);
+      // Structured roles are always set, and the feed name is never empty.
+      QVERIFY(idx.data(TitleRole).isValid());
+      QVERIFY(!idx.data(FeedNameRole).toString().isEmpty());
+      QVERIFY(!idx.data(DateTextRole).toString().isEmpty());
+      heights << list->visualItemRect(row).height();
+      QStyleOptionViewItem opt;
+      opt.initFrom(list);
+      opt.font = list->font();
+      QCOMPARE(delegate->sizeHint(opt, idx).height(), expected);
+    }
+    QCOMPARE(heights.size(), 1);
+    QCOMPARE(*heights.begin(), expected);
+
+    // Paint each row at a narrow width and check that the meta line is drawn
+    // in the muted meta color, with the date kept.
+    auto brightest = [](const QImage &img, const QRect &area) {
+      int best = 0;
+      for (int y = std::max(0, area.top()); y <= std::min(img.height() - 1, area.bottom()); ++y)
+        for (int x = std::max(0, area.left()); x <= std::min(img.width() - 1, area.right()); ++x)
+          best = std::max(best, QColor(img.pixel(x, y)).lightness());
+      return best;
+    };
+    const QFontMetrics mfm(ItemListDelegate::metaFont(list->font()));
+    const int titleH = QFontMetrics(ItemListDelegate::titleFont(list->font(), true)).height();
+    for (int i = 0; i < list->count(); ++i) {
+      QListWidgetItem *row = list->item(i);
+      const QModelIndex idx = list->indexFromItem(row);
+      for (int width : {360, 220}) {
+        QStyleOptionViewItem opt;
+        opt.initFrom(list);
+        opt.palette = darkPalette();
+        opt.rect = QRect(0, 0, width, expected);
+        opt.state = QStyle::State_Enabled;
+        opt.widget = list;
+        QImage img(opt.rect.size(), QImage::Format_ARGB32);
+        img.fill(opt.palette.color(QPalette::Base));
+        QPainter painter(&img);
+        delegate->paint(&painter, opt, idx);
+        painter.end();
+        const int metaTop = 6 + titleH + 2;
+        const QRect metaArea(ItemListDelegate::kDotArea, metaTop, width - ItemListDelegate::kDotArea - ItemListDelegate::kStarArea,
+                             mfm.height());
+        QVERIFY2(brightest(img, metaArea) > 60,
+                 qPrintable(QStringLiteral("row %1 width %2: no meta line").arg(i).arg(width)));
+      }
+    }
+  }
+
 };
 
 QTEST_MAIN(TstArticle)

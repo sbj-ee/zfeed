@@ -110,7 +110,23 @@ void MainWindow::buildUi() {
   m_feeds->setColumnCount(1);
   m_items = new QListWidget(split);
   m_items->setObjectName(QStringLiteral("itemList"));
-  m_items->setWordWrap(true);
+  // Every row is drawn as one title line plus one meta line by the delegate,
+  // so titles never wrap and long lines are elided instead of scrolling.
+  m_items->setWordWrap(false);
+  m_items->setTextElideMode(Qt::ElideRight);
+  m_items->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  m_items->setUniformItemSizes(true);
+  m_items->setAlternatingRowColors(true);
+  {
+    // Faint alternating rows: a small step away from the base color.
+    QPalette pal = m_items->palette();
+    const QColor base = pal.color(QPalette::Base);
+    const QColor text = pal.color(QPalette::Text);
+    const auto mixc = [](int a, int b) { return a + (b - a) * 5 / 100; };
+    pal.setColor(QPalette::AlternateBase, QColor(mixc(base.red(), text.red()), mixc(base.green(), text.green()),
+                                                 mixc(base.blue(), text.blue())));
+    m_items->setPalette(pal);
+  }
   auto *itemDelegate = new ItemListDelegate(m_items);
   m_items->setItemDelegate(itemDelegate);
   connect(itemDelegate, &ItemListDelegate::starClicked, this, &MainWindow::toggleFavorite);
@@ -386,6 +402,10 @@ void MainWindow::reloadItems() {
     row->setData(IdRole, it.id);
     row->setData(ReadRole, it.read);
     row->setData(StarredRole, it.starred);
+    row->setData(TitleRole, it.title.isEmpty() ? QStringLiteral("(no title)") : plainText(it.title));
+    row->setData(FeedNameRole, it.feedTitle);
+    row->setData(DateTextRole, t);
+    row->setToolTip(text);
     QFont font = row->font();
     font.setBold(!it.read);
     row->setFont(font);
