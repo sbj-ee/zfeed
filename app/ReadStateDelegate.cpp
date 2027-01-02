@@ -185,16 +185,17 @@ void ItemListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
   QStyleOptionViewItem opt(option);
   initStyleOption(&opt, index);
   const QRect full = opt.rect;
-  const QWidget *w = opt.widget;
-  QStyle *style = w ? w->style() : QApplication::style();
-
   // Background across the whole row, including the dot area; the text is drawn below.
-  QStyleOptionViewItem bg(opt);
-  bg.rect = full;
-  bg.text.clear();
-  bg.icon = QIcon();
-  bg.features &= ~QStyleOptionViewItem::WrapText;
-  style->drawControl(QStyle::CE_ItemViewItem, &bg, painter, w);
+  // Painted directly rather than through CE_ItemViewItem: with the text cleared,
+  // Qt 6.4's style (Ubuntu 24.04) does not draw the selection highlight.
+  const bool isSelected = opt.state & QStyle::State_Selected;
+  QColor rowBg = opt.palette.color(QPalette::Base);
+  if (isSelected) {
+    rowBg = opt.palette.color(QPalette::Highlight);
+  } else if (opt.features & QStyleOptionViewItem::Alternate) {
+    rowBg = opt.palette.color(QPalette::AlternateBase);
+  }
+  painter->fillRect(full, rowBg);
 
   const QVariant readData = index.data(ReadRole);
   const bool read = readData.toBool();
