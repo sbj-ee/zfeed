@@ -4,11 +4,19 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QStringList>
+#include <QFontMetrics>
 
 #include <algorithm>
 #include <cmath>
 
 namespace zfeed {
+
+namespace {
+constexpr int kPadV = 6;    // even padding above the title and below the meta line
+constexpr int kLineGap = 2; // gap between the title and the meta line
+constexpr int kDivider = 1;
+} // namespace
 
 namespace {
 bool isDark(const QPalette &p) { return p.color(QPalette::Base).lightness() < 128; }
@@ -48,6 +56,38 @@ QColor dimColor(const QPalette &palette) {
 
 QColor brightTextColor(const QPalette &palette) {
   return isDark(palette) ? QColor(Qt::white) : palette.color(QPalette::Text);
+}
+
+QColor readTitleColor(const QPalette &palette) {
+  // Light gray on dark themes (about 0.8 of the text color), clearly readable.
+  return mix(palette.color(QPalette::Text), palette.color(QPalette::Base), isDark(palette) ? 0.8 : 0.78);
+}
+
+QColor metaTextColor(const QPalette &palette) {
+  return mix(palette.color(QPalette::Text), palette.color(QPalette::Base), isDark(palette) ? 0.58 : 0.6);
+}
+
+QColor quietFeedColor(const QPalette &palette) {
+  return mix(palette.color(QPalette::Text), palette.color(QPalette::Base), isDark(palette) ? 0.8 : 0.78);
+}
+
+QColor dividerColor(const QPalette &palette) {
+  return mix(palette.color(QPalette::Text), palette.color(QPalette::Base), isDark(palette) ? 0.16 : 0.14);
+}
+
+QString metaLineText(const QString &feedName, const QString &dateText, const QFontMetrics &metrics, int width) {
+  const QString feed = feedName.isEmpty() ? QStringLiteral("(unknown feed)") : feedName;
+  if (dateText.isEmpty())
+    return metrics.elidedText(feed, Qt::ElideMiddle, width);
+  const QString tail = QStringLiteral(" · ") + dateText;
+  const QString full = feed + tail;
+  if (metrics.horizontalAdvance(full) <= width)
+    return full;
+  const int tailWidth = metrics.horizontalAdvance(tail);
+  const int feedWidth = width - tailWidth;
+  if (feedWidth <= metrics.horizontalAdvance(QStringLiteral("…")))
+    return dateText; // too narrow even for an ellipsis: keep the date
+  return metrics.elidedText(feed, Qt::ElideMiddle, feedWidth) + tail;
 }
 
 namespace {
@@ -104,14 +144,40 @@ void ItemListDelegate::initStyleOption(QStyleOptionViewItem *option, const QMode
     option->palette.setColor(QPalette::Text, fg);
     option->palette.setColor(QPalette::HighlightedText, fg);
   } else {
-    option->palette.setColor(QPalette::Text, read.toBool() ? dimColor(option->palette) : brightTextColor(option->palette));
+    option->palette.setColor(QPalette::Text,
+                             read.toBool() ? readTitleColor(option->palette) : brightTextColor(option->palette));
   }
   option->font.setBold(!read.toBool());
 }
 
+QFont ItemListDelegate::titleFont(const QFont &base, bool bold) {
+  QFont f(base);
+  f.setBold(bold);
+  return f;
+}
+
+QFont ItemListDelegate::metaFont(const QFont &base) {
+  QFont f(base);
+  f.setBold(false);
+  f.setItalic(true);
+  if (base.pointSizeF() > 0)
+    f.setPointSizeF(std::max(6.0, base.pointSizeF() * 0.85));
+  else if (base.pixelSize() > 0)
+    f.setPixelSize(std::max(8, qRound(base.pixelSize() * 0.85)));
+  return f;
+}
+
+int ItemListDelegate::rowHeight(const QFont &base) {
+  // Use the bold title height so read and unread rows are equally tall.
+  const int title = QFontMetrics(titleFont(base, true)).height();
+  const int meta = QFontMetrics(metaFont(base)).height();
+  return kPadV + title + kLineGap + meta + kPadV + kDivider;
+}
+
 QSize ItemListDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const {
   QSize s = QStyledItemDelegate::sizeHint(option, index);
-  s.rwidth() += 14 + kStarArea; // room for the unread dot and the star
+  s.rwidth() += kDotArea + kStarArea; // room for the unread dot and the star
+  s.setHeight(rowHeight(option.font));
   return s;
 }
 
@@ -119,38 +185,89 @@ void ItemListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
   QStyleOptionViewItem opt(option);
   initStyleOption(&opt, index);
   const QRect full = opt.rect;
-  const int dotArea = 14;
-  opt.rect = full.adjusted(dotArea, 0, -kStarArea, 0);
   const QWidget *w = opt.widget;
   QStyle *style = w ? w->style() : QApplication::style();
-  // Paint the background across the whole row, including the dot area.
+
+  // Background across the whole row, including the dot area; the text is drawn below.
   QStyleOptionViewItem bg(opt);
   bg.rect = full;
   bg.text.clear();
   bg.icon = QIcon();
+  bg.features &= ~QStyleOptionViewItem::WrapText;
   style->drawControl(QStyle::CE_ItemViewItem, &bg, painter, w);
-  style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, w);
 
-  const QVariant read = index.data(ReadRole);
-  if (read.isValid() && !read.toBool()) {
+  const QVariant readData = index.data(ReadRole);
+  const bool read = readData.toBool();
+  const bool selected = option.state & QStyle::State_Selected;
+
+  QString title = index.data(TitleRole).toString();
+  QString feed = index.data(FeedNameRole).toString();
+  QString date = index.data(DateTextRole).toString();
+  if (!index.data(TitleRole).isValid()) {
+    // Fallback for rows without the structured roles: "title\nfeed · date".
+    const QStringList lines = index.data(Qt::DisplayRole).toString().split(QLatin1Char('\n'));
+    title = lines.value(0);
+    const QString meta = lines.value(1);
+    const int sep = meta.lastIndexOf(QStringLiteral(" · "));
+    feed = sep >= 0 ? meta.left(sep) : meta;
+    date = sep >= 0 ? meta.mid(sep + 3) : QString();
+  }
+  if (title.isEmpty())
+    title = QStringLiteral("(no title)");
+
+  const QFont tf = titleFont(opt.font, readData.isValid() && !read);
+  const QFont mf = metaFont(opt.font);
+  const QFontMetrics tfm(tf);
+  const QFontMetrics mfm(mf);
+  const int titleH = QFontMetrics(titleFont(opt.font, true)).height();
+  const int left = full.left() + kDotArea;
+  const int right = full.right() - kStarArea;
+  const int textWidth = std::max(0, right - left + 1);
+
+  QColor titleColor;
+  QColor metaColor;
+  if (selected) {
+    titleColor = selectedTextColor(opt.palette);
+    metaColor = titleColor;
+  } else {
+    titleColor = (readData.isValid() && read) ? readTitleColor(opt.palette) : brightTextColor(opt.palette);
+    metaColor = metaTextColor(opt.palette);
+  }
+
+  painter->save();
+  painter->setClipRect(full);
+  const int titleTop = full.top() + kPadV;
+  painter->setFont(tf);
+  painter->setPen(titleColor);
+  painter->drawText(QRect(left, titleTop, textWidth, titleH), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                    tfm.elidedText(title, Qt::ElideRight, textWidth));
+  const int metaTop = titleTop + titleH + kLineGap;
+  painter->setFont(mf);
+  painter->setPen(metaColor);
+  painter->drawText(QRect(left, metaTop, textWidth, mfm.height()),
+                    Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                    metaLineText(feed, date, mfm, textWidth));
+
+  // Subtle divider under every row.
+  painter->setPen(dividerColor(option.palette));
+  painter->drawLine(full.left() + 6, full.bottom(), full.right() - 6, full.bottom());
+  painter->restore();
+
+  if (readData.isValid() && !read) {
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setPen(Qt::NoPen);
     painter->setBrush(accentColor(option.palette));
     const int d = 7;
-    const QFontMetrics fm(opt.font);
-    // Center the dot on the first text line.
-    const int y = full.top() + 4 + fm.ascent() / 2;
-    painter->drawEllipse(QPoint(full.left() + dotArea / 2, y), d / 2 + 1, d / 2 + 1);
+    const int y = titleTop + titleH / 2;
+    painter->drawEllipse(QPoint(full.left() + kDotArea / 2, y), d / 2 + 1, d / 2 + 1);
     painter->restore();
   }
 
   const QVariant starred = index.data(StarredRole);
   if (starred.isValid()) {
-    const bool selected = option.state & QStyle::State_Selected;
     const QRect area = starRect(full);
-    const QFontMetrics fm(opt.font);
-    const QPointF c(area.center().x(), full.top() + 4 + fm.ascent() / 2.0);
+    const QPointF c(area.center().x(), titleTop + titleH / 2.0);
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     const QPainterPath path = starPath(c, 7.5, 3.2);
@@ -201,7 +318,7 @@ void FeedTreeDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
   else if (unread > 0)
     base = opt.palette.color(QPalette::Text);
   else
-    base = dimColor(opt.palette);
+    base = quietFeedColor(opt.palette);
   QColor accent = accentColor(opt.palette);
   if (selected && contrast(accent, opt.palette.color(QPalette::Highlight)) < 2.0)
     accent = base; // the accent is the selection color itself; keep the count readable

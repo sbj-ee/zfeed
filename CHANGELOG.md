@@ -2,6 +2,15 @@
 
 All notable changes to zfeed are documented here.
 
+## [0.1.5] — 2027-01-02
+
+### Fixed
+
+- Read articles are easier to tell apart in the item list. Every row now uses the same two-line layout: the title, then a smaller italic line with the feed name and date. Read titles are light gray and clearly readable instead of the same dim gray as the line below, and the feed and date line is smaller, italic, and more muted, so each item stands apart from the next.
+- The feed and date line is always shown. When it is too long for the list, the feed name is shortened in the middle and the date is always shown in full.
+- Item list rows have the same height, even padding above and below the text, a subtle divider under each row, and faint alternating row backgrounds. Long titles are shortened at the end instead of wrapping or scrolling sideways.
+- In the feed list, feeds and folders with nothing unread are only slightly dimmed, so they stay easy to read when everything is read.
+
 ## [0.1.4] — 2027-01-01
 
 ### Added
